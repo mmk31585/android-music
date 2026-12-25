@@ -17,9 +17,18 @@ class MusicRepository(
     private val apiBaseUrl: String,
 ) {
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
+    private fun isPresignedUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("x-amz-expires=") ||
+            lower.contains("x-amz-signature=") ||
+            lower.contains("x-amz-security-token=")
+    }
+
     private fun TrackDto.toDomain(): Track {
         val resolvedCover = (coverUrl ?: coverUrlSnake ?: coverLarge ?: coverSmall)?.let { normalizeUrl(it) }
-        val resolvedStream = streamUrl?.let { normalizeUrl(it) }
+        val resolvedStream = streamUrl
+            ?.takeIf { it.isNotBlank() && !isPresignedUrl(it) }
+            ?.let { normalizeUrl(it) }
             ?: "${apiBaseUrl.trimEnd('/')}/player/tracks/$id/stream"
         return Track(
             id = id,

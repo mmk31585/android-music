@@ -48,6 +48,7 @@ class PlaybackController(
     private val trackCache = LinkedHashMap<String, Track>()
     private val prefs = context.getSharedPreferences("muse_playback_restore", Context.MODE_PRIVATE)
     private var restoredOnce = false
+    private var lastRetriedTrackId: String? = null
 
     private fun saveLastPlayback(trackId: String?, positionMs: Long) {
         if (trackId.isNullOrBlank()) return
@@ -84,6 +85,7 @@ class PlaybackController(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying, error = null) }
             if (isPlaying) {
+                lastRetriedTrackId = null
                 startPositionTicker()
             } else {
                 stopPositionTicker()
@@ -105,11 +107,13 @@ class PlaybackController(
             val c = controller ?: return
             val index = c.currentMediaItemIndex
             val track = mediaItem?.mediaId?.let { trackCache[it] } ?: _state.value.queue.getOrNull(index)
+            val pos = c.currentPosition.coerceAtLeast(0L)
+            saveLastPlayback(track?.id, pos)
             _state.update {
                 it.copy(
                     currentTrack = track,
                     currentIndex = index,
-                    positionMs = c.currentPosition.coerceAtLeast(0L),
+                    positionMs = pos,
                     durationMs = c.duration.takeIf { d -> d > 0L } ?: ((track?.durationSeconds ?: 0) * 1000L),
                     error = null,
                 )
@@ -131,6 +135,36 @@ class PlaybackController(
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e("MusePlayback", "Player error: ${error.errorCodeName} - ${error.message}")
+            val current = _state.value.currentTrack
+            val resumePos = _state.value.positionMs.coerceAtLeast(0L)
+            if (current != null && lastRetriedTrackId != current.id) {
+                lastRetriedTrackId = current.id
+                _state.update { it.copy(isBuffering = true, error = null) }
+                scope.launch {
+                    val fresh = musicRepository.resolvePlaybackTrack(current.id)
+                        .getOrNull()
+                        ?.let { it.copy(isLiked = current.isLiked) }
+                    val mc = controller
+                    if (fresh != null && mc != null) {
+                        trackCache[fresh.id] = fresh
+                        val idx = mc.currentMediaItemIndex.coerceAtLeast(0)
+                        mc.replaceMediaItem(idx, fresh.toMediaItem())
+                        mc.seekTo(idx, resumePos)
+                        mc.prepare()
+                        mc.play()
+                    } else {
+                        _state.update {
+                            it.copy(
+                                isPlaying = false,
+                                isBuffering = false,
+                                error = "خطا در پخش آهنگ. لطفاً اتصال اینترنت را بررسی کنید.",
+                            )
+                        }
+                        stopPositionTicker()
+                    }
+                }
+                return
+            }
             _state.update {
                 it.copy(
                     isPlaying = false,
@@ -179,6 +213,11 @@ class PlaybackController(
         val index = mc.currentMediaItemIndex
         val currentId = mc.currentMediaItem?.mediaId
         val track = currentId?.let { trackCache[it] } ?: _state.value.queue.getOrNull(index)
+        val mappedRepeat = when (mc.repeatMode) {
+            Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+            Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+            else -> RepeatMode.OFF
+        }
         _state.update {
             it.copy(
                 currentTrack = track,
@@ -188,6 +227,7 @@ class PlaybackController(
                 positionMs = mc.currentPosition.coerceAtLeast(0L),
                 durationMs = mc.duration.takeIf { d -> d > 0L } ?: it.durationMs,
                 shuffleEnabled = mc.shuffleModeEnabled,
+                repeatMode = mappedRepeat,
             )
         }
         if (mc.isPlaying) {

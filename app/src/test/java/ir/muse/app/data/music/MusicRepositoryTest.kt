@@ -50,4 +50,23 @@ class MusicRepositoryTest {
         coVerify(exactly = 1) { api.followArtist(FollowArtistBody("a1")) }
         coVerify(exactly = 1) { api.unfollowArtist("a1") }
     }
+
+    @Test
+    fun `resolvePlaybackTrack replaces presigned S3 streamUrl with API stream endpoint`() = runTest {
+        val api = mockk<MusicApi>()
+        val expiredS3 = "https://bucket.s3.us-east-1.amazonaws.com/audio.mp3?X-Amz-Expires=900&X-Amz-Signature=deadbeef"
+        coEvery { api.getPlaybackTrack("t9") } returns ApiEnvelope(
+            success = true,
+            data = TrackDto(
+                id = "t9",
+                title = "Hasrat",
+                streamUrl = expiredS3,
+            ),
+        )
+        val repo = MusicRepository(api = api, apiBaseUrl = "https://example.com/api/v1/")
+
+        val track = repo.resolvePlaybackTrack("t9").getOrThrow()
+
+        assertEquals("https://example.com/api/v1/player/tracks/t9/stream", track.streamUrl)
+    }
 }
