@@ -184,15 +184,21 @@ fun HomeScreen(
             }
         } else {
             val data = feed ?: HomeFeed()
-            val hero = data.featured.firstOrNull() ?: data.newReleases.firstOrNull() ?: data.popular.firstOrNull()
+            val heroQueue = when {
+                data.forYou.isNotEmpty() -> data.forYou
+                data.becauseYouListened.isNotEmpty() -> data.becauseYouListened
+                data.discoverWeekly.isNotEmpty() -> data.discoverWeekly
+                data.featured.isNotEmpty() -> data.featured
+                data.popular.isNotEmpty() -> data.popular
+                else -> data.newReleases
+            }
+            val hero = heroQueue.firstOrNull()
 
             if (hero != null) {
                 item {
                     SpotlightHeroCard(
                         track = hero,
-                        onPlay = {
-                            onPlayTrack(hero, data.featured.ifEmpty { data.newReleases.ifEmpty { data.popular } })
-                        },
+                        onPlay = { onPlayTrack(hero, heroQueue) },
                     )
                 }
             }

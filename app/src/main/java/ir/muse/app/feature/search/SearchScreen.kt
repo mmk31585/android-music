@@ -130,7 +130,14 @@ fun SearchScreen(
 
     LaunchedEffect(Unit) {
         musicRepository.getHomeFeed().onSuccess { feed ->
-            suggestedTracks = feed.popular.ifEmpty { feed.featured }.take(8)
+            suggestedTracks = buildList {
+                addAll(feed.forYou)
+                addAll(feed.becauseYouListened)
+                addAll(feed.discoverWeekly)
+                addAll(feed.popular)
+                addAll(feed.featured)
+                addAll(feed.newReleases)
+            }.distinctBy { it.id }.take(10)
         }
     }
 
