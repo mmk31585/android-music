@@ -96,26 +96,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ir.muse.app.core.designsystem.BorderDefault
-import ir.muse.app.core.designsystem.BorderSubtle
-import ir.muse.app.core.designsystem.CanvasObsidian
 import ir.muse.app.core.designsystem.DangerCoral
 import ir.muse.app.core.designsystem.DangerSubtle
 import ir.muse.app.core.designsystem.LyricsLineStyle
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseTrackRow
-import ir.muse.app.core.designsystem.OnTurquoise
 import ir.muse.app.core.designsystem.SaffronAmber
-import ir.muse.app.core.designsystem.Surface1
-import ir.muse.app.core.designsystem.Surface2
 import ir.muse.app.core.designsystem.Surface3
-import ir.muse.app.core.designsystem.SurfaceDialog
 import ir.muse.app.core.designsystem.TextMuted
-import ir.muse.app.core.designsystem.TextPrimary
-import ir.muse.app.core.designsystem.TextSecondary
-import ir.muse.app.core.designsystem.TextTertiary
-import ir.muse.app.core.designsystem.Turquoise
-import ir.muse.app.core.designsystem.TurquoiseSubtle
 import ir.muse.app.core.designsystem.formatDuration
 import ir.muse.app.data.music.LrcParser
 import ir.muse.app.data.music.MusicRepository
@@ -138,6 +126,7 @@ fun MiniPlayerBar(
     onToggleLike: (() -> Unit)? = null,
 ) {
     val track = state.currentTrack ?: return
+    val colorScheme = MaterialTheme.colorScheme
     val accent = rememberTrackAccentColor(track.coverUrl, MaterialTheme.colorScheme.primary)
     val onAccent = contrastOnColor(accent)
     val dragX = remember { Animatable(0f) }
@@ -151,7 +140,7 @@ fun MiniPlayerBar(
             }
             .shadow(8.dp, RoundedCornerShape(26.dp))
             .clip(RoundedCornerShape(26.dp))
-            .background(Surface2)
+            .background(colorScheme.surfaceContainerHigh)
             .pointerInput(Unit) {
                 var totalDragY = 0f
                 detectVerticalDragGestures(
@@ -205,7 +194,7 @@ fun MiniPlayerBar(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artistName, style = MaterialTheme.typography.bodySmall, color = TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artistName, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -214,7 +203,7 @@ fun MiniPlayerBar(
                             Icon(
                                 imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = if (track.isLiked) "حذف لایک" else "لایک",
-                                tint = if (track.isLiked) accent else TextSecondary,
+                                tint = if (track.isLiked) accent else colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -238,7 +227,7 @@ fun MiniPlayerBar(
                         }
                     }
                     IconButton(onClick = onNext) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = TextSecondary)
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -248,7 +237,7 @@ fun MiniPlayerBar(
                 progress = { state.progress.coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(3.5.dp),
                 color = accent,
-                trackColor = BorderSubtle,
+                trackColor = colorScheme.outlineVariant,
             )
         }
     }
@@ -268,6 +257,7 @@ fun FullscreenPlayerScreen(
     onOpenAlbum: ((String) -> Unit)? = null,
 ) {
     val track = state.currentTrack ?: return
+    val colorScheme = MaterialTheme.colorScheme
     val accent = rememberTrackAccentColor(track.coverUrl, MaterialTheme.colorScheme.primary)
     val onAccent = contrastOnColor(accent)
     var activeTab by remember { mutableStateOf(PlayerTab.ARTWORK) }
@@ -327,14 +317,14 @@ fun FullscreenPlayerScreen(
         LaunchedEffect(Unit) { deviceSyncManager.refreshDevices() }
         AlertDialog(
             onDismissRequest = { showDevicesDialog = false },
-            containerColor = SurfaceDialog,
-            title = { Text("دستگاه‌های متصل", color = TextPrimary) },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("دستگاه‌های متصل", color = colorScheme.onSurface) },
             text = {
                 if (remoteDevices.isEmpty()) {
                     Text(
                         text = "دستگاه آنلاین دیگری روی این حساب پیدا نشد. برنامه وب را باز کن.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
+                        color = colorScheme.onSurfaceVariant,
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,7 +333,7 @@ fun FullscreenPlayerScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(MaterialTheme.shapes.medium)
-                                    .background(Surface2)
+                                    .background(colorScheme.surfaceContainerHigh)
                                     .clickable {
                                         deviceSyncManager.sendRemoteCommandOrTransfer(dev.deviceId, "TRANSFER")
                                         showDevicesDialog = false
@@ -356,17 +346,17 @@ fun FullscreenPlayerScreen(
                                     Text(
                                         text = dev.deviceName?.takeIf { it.isNotBlank() } ?: dev.deviceType,
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = TextPrimary,
+                                        color = colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = if (dev.online) "آنلاین — لمس برای انتقال پخش" else "آفلاین",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (dev.online) accent else TextTertiary,
+                                        color = if (dev.online) accent else colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                Icon(Icons.Rounded.Devices, contentDescription = null, tint = if (dev.online) accent else TextTertiary)
+                                Icon(Icons.Rounded.Devices, contentDescription = null, tint = if (dev.online) accent else colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -374,7 +364,7 @@ fun FullscreenPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showDevicesDialog = false }) {
-                    Text("بستن", color = TextSecondary)
+                    Text("بستن", color = colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -392,8 +382,8 @@ fun FullscreenPlayerScreen(
     if (showSleepDialog) {
         AlertDialog(
             onDismissRequest = { showSleepDialog = false },
-            containerColor = SurfaceDialog,
-            title = { Text("تایمر خواب", color = TextPrimary) },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("تایمر خواب", color = colorScheme.onSurface) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(null to "خاموش", 15 to "۱۵ دقیقه", 30 to "۳۰ دقیقه", 60 to "۶۰ دقیقه").forEach { (mins, label) ->
@@ -411,7 +401,7 @@ fun FullscreenPlayerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(label, style = MaterialTheme.typography.bodyMedium, color = if (selected) accent else TextPrimary)
+                            Text(label, style = MaterialTheme.typography.bodyMedium, color = if (selected) accent else colorScheme.onSurface)
                             if (selected) {
                                 Text("فعال", style = MaterialTheme.typography.labelSmall, color = accent)
                             }
@@ -421,7 +411,7 @@ fun FullscreenPlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSleepDialog = false }) {
-                    Text("بستن", color = TextSecondary)
+                    Text("بستن", color = colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -497,13 +487,13 @@ fun FullscreenPlayerScreen(
                 alpha = (1f - dy / 1400f).coerceIn(0.65f, 1f)
             }
             .drawBehind {
-                drawRect(CanvasObsidian)
+                drawRect(colorScheme.background)
                 drawRect(
                     Brush.verticalGradient(
                         colors = listOf(
                             accent.copy(alpha = 0.28f),
-                            CanvasObsidian.copy(alpha = 0.96f),
-                            CanvasObsidian,
+                            colorScheme.background.copy(alpha = 0.96f),
+                            colorScheme.background,
                         ),
                     ),
                 )
@@ -542,17 +532,17 @@ fun FullscreenPlayerScreen(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(Surface2.copy(alpha = 0.65f)),
+                    .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)),
             ) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "بستن", tint = TextPrimary, modifier = Modifier.size(26.dp))
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "بستن", tint = colorScheme.onSurface, modifier = Modifier.size(26.dp))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("در حال پخش", style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
+                Text("در حال پخش", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSurface, fontWeight = FontWeight.Bold)
                 if (!track.albumTitle.isNullOrBlank()) {
                     Text(
                         text = track.albumTitle,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (track.albumId.isNotBlank() && onOpenAlbum != null) accent else TextTertiary,
+                        color = if (track.albumId.isNotBlank() && onOpenAlbum != null) accent else colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = if (track.albumId.isNotBlank() && onOpenAlbum != null) {
@@ -577,9 +567,9 @@ fun FullscreenPlayerScreen(
                         Icons.Rounded.Lyrics,
                         contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
                         tint = when {
-                            !lyricsLoading && !hasLyrics -> TextTertiary.copy(alpha = 0.35f)
+                            !lyricsLoading && !hasLyrics -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                             activeTab == PlayerTab.LYRICS -> accent
-                            else -> TextSecondary
+                            else -> colorScheme.onSurfaceVariant
                         },
                     )
                 }
@@ -593,7 +583,7 @@ fun FullscreenPlayerScreen(
                     Icon(
                         Icons.AutoMirrored.Rounded.QueueMusic,
                         contentDescription = "صف پخش",
-                        tint = if (activeTab == PlayerTab.QUEUE) accent else TextSecondary,
+                        tint = if (activeTab == PlayerTab.QUEUE) accent else colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -724,7 +714,7 @@ fun FullscreenPlayerScreen(
                                     Text(
                                         text = "$peekLabel: ${peekTrack.title}",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = TextSecondary,
+                                        color = colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -760,13 +750,13 @@ fun FullscreenPlayerScreen(
                                         modifier = Modifier
                                             .size(84.dp)
                                             .clip(CircleShape)
-                                            .background(CanvasObsidian.copy(alpha = 0.6f)),
+                                            .background(colorScheme.background.copy(alpha = 0.6f)),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                             contentDescription = null,
-                                            tint = if (isLiked) accent else TextPrimary,
+                                            tint = if (isLiked) accent else colorScheme.onSurface,
                                             modifier = Modifier.size(44.dp),
                                         )
                                     }
@@ -778,7 +768,7 @@ fun FullscreenPlayerScreen(
                     PlayerTab.LYRICS -> {
                         val l = lyrics
                         if (lyricsLoading) {
-                            CircularProgressIndicator(color = Turquoise, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                            CircularProgressIndicator(color = colorScheme.primary, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
                         } else if (lyricsError != null) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -790,7 +780,7 @@ fun FullscreenPlayerScreen(
                                 }
                             }
                         } else if (l == null || l.lines.isEmpty()) {
-                            Text("متنی برای این آهنگ ثبت نشده است.", color = TextTertiary, style = MaterialTheme.typography.bodyMedium)
+                            Text("متنی برای این آهنگ ثبت نشده است.", color = colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                         } else {
                             val activeIndex = remember(l.lines, l.isSynced, state.positionMs) {
                                 if (l.isSynced) LrcParser.activeLineIndex(l.lines, state.positionMs) else -1
@@ -814,7 +804,7 @@ fun FullscreenPlayerScreen(
                                             textAlign = TextAlign.Center,
                                         ),
                                         color = when {
-                                            !l.isSynced -> TextPrimary
+                                            !l.isSynced -> colorScheme.onSurface
                                             isActive -> accent
                                             else -> TextMuted
                                         },
@@ -841,14 +831,14 @@ fun FullscreenPlayerScreen(
                                 Text(
                                     text = "صف پخش",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = TextPrimary,
+                                    color = colorScheme.onSurface,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
                                         text = "${state.queue.size} آهنگ",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = TextTertiary,
+                                        color = colorScheme.onSurfaceVariant,
                                     )
                                     if (state.queue.size > 1) {
                                         TextButton(onClick = { controller.clearQueue() }) {
@@ -859,7 +849,7 @@ fun FullscreenPlayerScreen(
                             }
                             if (state.queue.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("صف پخش خالی است.", color = TextTertiary, style = MaterialTheme.typography.bodyMedium)
+                                    Text("صف پخش خالی است.", color = colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                                 }
                             } else {
                                 LazyColumn(
@@ -878,7 +868,7 @@ fun FullscreenPlayerScreen(
                                                         Icon(
                                                             Icons.Rounded.Close,
                                                             contentDescription = "حذف از صف",
-                                                            tint = TextTertiary,
+                                                            tint = colorScheme.onSurfaceVariant,
                                                             modifier = Modifier.size(18.dp),
                                                         )
                                                     }
@@ -962,8 +952,8 @@ fun FullscreenPlayerScreen(
         if (showAddToPlaylist) {
             AlertDialog(
                 onDismissRequest = { showAddToPlaylist = false },
-                containerColor = SurfaceDialog,
-                title = { Text("افزودن به پلی‌لیست", color = TextPrimary) },
+                containerColor = colorScheme.surfaceContainerHigh,
+                title = { Text("افزودن به پلی‌لیست", color = colorScheme.onSurface) },
                 text = {
                     when {
                         playlistsLoading -> {
@@ -975,7 +965,7 @@ fun FullscreenPlayerScreen(
                             Text(
                                 text = playlistMessage ?: "هنوز پلی‌لیستی نداری. از کتابخانه یک پلی‌لیست بساز.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
+                                color = colorScheme.onSurfaceVariant,
                             )
                         }
                         else -> {
@@ -1006,8 +996,8 @@ fun FullscreenPlayerScreen(
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(pl.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
+                                            Text(pl.name, style = MaterialTheme.typography.titleSmall, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.labelSmall, color = colorScheme.onSurfaceVariant)
                                         }
                                     }
                                 }
@@ -1017,7 +1007,7 @@ fun FullscreenPlayerScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = { showAddToPlaylist = false }) {
-                        Text("بستن", color = TextSecondary)
+                        Text("بستن", color = colorScheme.onSurfaceVariant)
                     }
                 },
             )
@@ -1048,7 +1038,7 @@ fun FullscreenPlayerScreen(
                 Text(
                     text = track.artistName,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (track.artistId.isNotBlank() && onOpenArtist != null) accent else TextSecondary,
+                    color = if (track.artistId.isNotBlank() && onOpenArtist != null) accent else colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = if (track.artistId.isNotBlank() && onOpenArtist != null) {
@@ -1068,7 +1058,7 @@ fun FullscreenPlayerScreen(
                         Icon(
                             imageVector = Icons.Rounded.Devices,
                             contentDescription = "دستگاه‌های متصل",
-                            tint = TextSecondary,
+                            tint = colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -1079,7 +1069,7 @@ fun FullscreenPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.Timer,
                         contentDescription = "تایمر خواب",
-                        tint = if (sleepTimerMinutes != null) accent else TextSecondary,
+                        tint = if (sleepTimerMinutes != null) accent else colorScheme.onSurfaceVariant,
                     )
                 }
                 val context = LocalContext.current
@@ -1106,7 +1096,7 @@ fun FullscreenPlayerScreen(
                     Icon(
                         imageVector = Icons.Rounded.Share,
                         contentDescription = "اشتراک‌گذاری",
-                        tint = TextSecondary,
+                        tint = colorScheme.onSurfaceVariant,
                     )
                 }
                 if (!isGuest) {
@@ -1117,7 +1107,7 @@ fun FullscreenPlayerScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
                             contentDescription = "افزودن به پلی‌لیست",
-                            tint = TextSecondary,
+                            tint = colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -1133,7 +1123,7 @@ fun FullscreenPlayerScreen(
                     Icon(
                         imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
-                        tint = if (isLiked) accent else TextSecondary,
+                        tint = if (isLiked) accent else colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -1202,19 +1192,19 @@ fun FullscreenPlayerScreen(
                             .size(if (isDragging) 22.dp else 16.dp)
                             .clip(CircleShape)
                             .background(accent)
-                            .border(2.5.dp, CanvasObsidian, CircleShape),
+                            .border(2.5.dp, colorScheme.background, CircleShape),
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         formatDuration(displayedPositionMs),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = TextTertiary,
+                        color = colorScheme.onSurfaceVariant,
                     )
                     Text(
                         formatDuration(state.durationMs),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = TextTertiary,
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -1230,7 +1220,7 @@ fun FullscreenPlayerScreen(
                             Icon(
                                 Icons.Rounded.Shuffle,
                                 contentDescription = "پخش تصادفی",
-                                tint = if (state.shuffleEnabled) accent else TextTertiary,
+                                tint = if (state.shuffleEnabled) accent else colorScheme.onSurfaceVariant,
                             )
                         }
                         Box(
@@ -1241,7 +1231,7 @@ fun FullscreenPlayerScreen(
                         )
                     }
                     IconButton(onClick = { controller.skipPrevious() }) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "قبلی", tint = TextPrimary, modifier = Modifier.size(34.dp))
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "قبلی", tint = colorScheme.onSurface, modifier = Modifier.size(34.dp))
                     }
                     Box(
                         modifier = Modifier
@@ -1264,14 +1254,14 @@ fun FullscreenPlayerScreen(
                         }
                     }
                     IconButton(onClick = { controller.skipNext() }) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = TextPrimary, modifier = Modifier.size(34.dp))
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = colorScheme.onSurface, modifier = Modifier.size(34.dp))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         IconButton(onClick = { controller.cycleRepeatMode() }) {
                             Icon(
                                 imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                 contentDescription = "تکرار",
-                                tint = if (state.repeatMode != RepeatMode.OFF) accent else TextTertiary,
+                                tint = if (state.repeatMode != RepeatMode.OFF) accent else colorScheme.onSurfaceVariant,
                             )
                         }
                         Box(

@@ -44,7 +44,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Icon
@@ -394,7 +394,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                     val dockTabs = listOf(
                                         Triple(MainTab.HOME, "خانه", Icons.Rounded.Home),
                                         Triple(MainTab.SEARCH, "جستجو", Icons.Rounded.Search),
-                                        Triple(MainTab.LIBRARY, "کتابخانه", Icons.Rounded.QueueMusic),
+                                        Triple(MainTab.LIBRARY, "کتابخانه", Icons.AutoMirrored.Rounded.QueueMusic),
                                     )
                                     Row(
                                         modifier = Modifier
