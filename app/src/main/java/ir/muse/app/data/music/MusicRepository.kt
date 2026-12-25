@@ -9,6 +9,7 @@ import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.SearchResults
 import ir.muse.app.domain.model.Track
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -208,9 +209,19 @@ class MusicRepository(
     }
 
     suspend fun getLikedTracks(): Result<List<Track>> = runCatching {
-        val list = api.getLikedTracks().data.orEmpty().map { it.toDomain().copy(isLiked = true) }
-        _likedTrackIds.value = list.map { it.id }.toSet()
-        list
+        val ids = api.getLikedTracks(limit = 100).data.orEmpty()
+            .map { it.trackId }
+            .filter { it.isNotBlank() }
+            .distinct()
+        _likedTrackIds.value = ids.toSet()
+        if (ids.isEmpty()) return@runCatching emptyList()
+        coroutineScope {
+            ids.map { id ->
+                async {
+                    resolvePlaybackTrack(id).getOrNull()?.copy(isLiked = true)
+                }
+            }.awaitAll().filterNotNull()
+        }
     }
 
     suspend fun getRecentlyPlayed(limit: Int = 30): Result<List<Track>> = runCatching {
@@ -221,16 +232,28 @@ class MusicRepository(
         api.getTracksByGenre(genre, limit).data?.items.orEmpty().map { it.toDomain() }
     }
 
-    suspend fun toggleLikeTrack(track: Track): Result<Boolean> = runCatching {
-        val currentlyLiked = track.isLiked || _likedTrackIds.value.contains(track.id)
-        if (currentlyLiked) {
-            api.unlikeTrack(track.id)
-            _likedTrackIds.value = _likedTrackIds.value - track.id
-            false
+    suspend fun toggleLikeTrack(track: Track): Result<Boolean> {
+        val currentlyLiked = _likedTrackIds.value.contains(track.id) || track.isLiked
+        val nextLiked = !currentlyLiked
+        _likedTrackIds.value = if (nextLiked) {
+            _likedTrackIds.value + track.id
         } else {
-            api.likeTrack(LikeTrackBody(track.id))
-            _likedTrackIds.value = _likedTrackIds.value + track.id
-            true
+            _likedTrackIds.value - track.id
+        }
+        return runCatching {
+            if (currentlyLiked) {
+                api.unlikeTrack(track.id)
+                false
+            } else {
+                api.likeTrack(LikeTrackBody(track.id))
+                true
+            }
+        }.onFailure {
+            _likedTrackIds.value = if (currentlyLiked) {
+                _likedTrackIds.value + track.id
+            } else {
+                _likedTrackIds.value - track.id
+            }
         }
     }
 

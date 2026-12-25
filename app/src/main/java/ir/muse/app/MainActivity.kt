@@ -197,6 +197,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
     LaunchedEffect(authState) {
         if (authState is AuthState.Authenticated) {
             container.deviceSyncManager.start()
+            launch { container.musicRepository.getLikedTracks() }
         } else if (authState is AuthState.Unauthenticated) {
             container.deviceSyncManager.stop()
         }

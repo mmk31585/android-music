@@ -315,7 +315,8 @@ fun FullscreenPlayerScreen(
     )
 
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
-    var isLiked by remember(track.id) { mutableStateOf(track.isLiked) }
+    val likedIds by musicRepository.likedTrackIds.collectAsState()
+    val isLiked = likedIds.contains(track.id)
     var showHeartBurst by remember { mutableStateOf(false) }
     var sleepTimerMinutes by remember { mutableStateOf<Int?>(null) }
     var showSleepDialog by remember { mutableStateOf(false) }
@@ -650,11 +651,9 @@ fun FullscreenPlayerScreen(
                                         onDoubleTap = {
                                             if (!isGuest) {
                                                 val prev = isLiked
-                                                isLiked = !prev
                                                 showHeartBurst = true
                                                 coroutineScope.launch {
                                                     musicRepository.toggleLikeTrack(track.copy(isLiked = prev))
-                                                        .onFailure { isLiked = prev }
                                                 }
                                             }
                                         },
@@ -1125,10 +1124,8 @@ fun FullscreenPlayerScreen(
                 IconButton(
                     onClick = {
                         val prev = isLiked
-                        isLiked = !prev
                         coroutineScope.launch {
                             musicRepository.toggleLikeTrack(track.copy(isLiked = prev))
-                                .onFailure { isLiked = prev }
                         }
                     },
                     modifier = Modifier.size(48.dp),

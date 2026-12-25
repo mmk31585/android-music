@@ -202,7 +202,8 @@ private fun LockScreenPlayerScreen(
     val accent = rememberTrackAccentColor(track.coverUrl, MaterialTheme.colorScheme.primary)
     val onAccent = contrastOnColor(accent)
     var overlay by remember { mutableStateOf(LockOverlay.NONE) }
-    var isLiked by remember(track.id) { mutableStateOf(track.isLiked) }
+    val likedIds by musicRepository.likedTrackIds.collectAsState()
+    val isLiked = likedIds.contains(track.id)
     val colorScheme = MaterialTheme.colorScheme
     var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
 
@@ -578,10 +579,8 @@ private fun LockScreenPlayerScreen(
             IconButton(
                 onClick = {
                     val prev = isLiked
-                    isLiked = !prev
                     coroutineScope.launch {
                         musicRepository.toggleLikeTrack(track.copy(isLiked = prev))
-                            .onFailure { isLiked = prev }
                     }
                 },
             ) {

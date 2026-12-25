@@ -73,9 +73,13 @@ class MusicRepositoryTest {
     @Test
     fun `getLikedTracks and toggleLikeTrack keep likedTrackIds in sync`() = runTest {
         val api = mockk<MusicApi>()
-        coEvery { api.getLikedTracks() } returns ApiEnvelope(
+        coEvery { api.getLikedTracks(limit = 100) } returns ApiEnvelope(
             success = true,
-            data = listOf(TrackDto(id = "t1", title = "Song 1")),
+            data = listOf(LikedTrackDto(trackId = "t1")),
+        )
+        coEvery { api.getPlaybackTrack("t1") } returns ApiEnvelope(
+            success = true,
+            data = TrackDto(id = "t1", title = "Song 1"),
         )
         coEvery { api.unlikeTrack("t1") } returns ApiEnvelope(success = true, data = Unit)
         coEvery { api.likeTrack(LikeTrackBody("t2")) } returns ApiEnvelope(success = true, data = Unit)

@@ -105,6 +105,12 @@ data class LyricsDto(
 )
 
 @Serializable
+data class LikedTrackDto(
+    @SerialName("track_id") val trackId: String,
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+@Serializable
 data class LikeTrackBody(@SerialName("track_id") val trackId: String)
 
 @Serializable
@@ -197,7 +203,7 @@ interface MusicApi {
 
     // Library
     @GET("library/tracks")
-    suspend fun getLikedTracks(): ApiEnvelope<List<TrackDto>>
+    suspend fun getLikedTracks(@Query("limit") limit: Int = 100): ApiEnvelope<List<LikedTrackDto>>
 
     @POST("library/tracks/like")
     suspend fun likeTrack(@Body body: LikeTrackBody): ApiEnvelope<Unit>
