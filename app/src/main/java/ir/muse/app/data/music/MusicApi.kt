@@ -1,0 +1,243 @@
+package ir.muse.app.data.music
+
+import ir.muse.app.core.network.ApiEnvelope
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.PUT
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+@Serializable
+data class PagedTracksDto(
+    val items: List<TrackDto> = emptyList(),
+)
+
+@Serializable
+data class TrackDto(
+    val id: String,
+    val title: String,
+    @SerialName("artist_id") val artistIdSnake: String? = null,
+    val artistId: String? = null,
+    @SerialName("artist_name") val artistNameSnake: String? = null,
+    val artistName: String? = null,
+    @SerialName("album_id") val albumIdSnake: String? = null,
+    val albumId: String? = null,
+    @SerialName("album_title") val albumTitleSnake: String? = null,
+    val albumTitle: String? = null,
+    @SerialName("cover_url") val coverUrlSnake: String? = null,
+    val coverUrl: String? = null,
+    @SerialName("cover_small") val coverSmall: String? = null,
+    @SerialName("cover_large") val coverLarge: String? = null,
+    @SerialName("duration_seconds") val durationSnake: Int? = null,
+    val durationSeconds: Int? = null,
+    val streamUrl: String? = null,
+)
+
+@Serializable
+data class ArtistDto(
+    val id: String,
+    val name: String,
+    @SerialName("image_url") val imageUrlSnake: String? = null,
+    @SerialName("avatar_url") val avatarUrlSnake: String? = null,
+    val bio: String? = null,
+    @SerialName("followers_count") val followersCount: Int = 0,
+)
+
+@Serializable
+data class AlbumDto(
+    val id: String,
+    val title: String,
+    @SerialName("artist_name") val artistNameSnake: String? = null,
+    @SerialName("cover_url") val coverUrlSnake: String? = null,
+    @SerialName("release_year") val releaseYear: Int? = null,
+)
+
+@Serializable
+data class PlaylistDto(
+    val id: String,
+    val name: String? = null,
+    val title: String? = null,
+    val description: String? = null,
+    @SerialName("cover_url") val coverUrlSnake: String? = null,
+    @SerialName("track_count") val trackCount: Int = 0,
+    @SerialName("is_public") val isPublic: Boolean = true,
+    val tracks: List<TrackDto> = emptyList(),
+)
+
+@Serializable
+data class SearchResponseDto(
+    val tracks: List<TrackDto> = emptyList(),
+    val artists: List<ArtistDto> = emptyList(),
+    val albums: List<AlbumDto> = emptyList(),
+    val playlists: List<PlaylistDto> = emptyList(),
+)
+
+@Serializable
+data class LyricsLineDto(
+    @SerialName("time_seconds") val timeSeconds: Double = 0.0,
+    val text: String = "",
+)
+
+@Serializable
+data class LyricsDto(
+    @SerialName("track_id") val trackId: String? = null,
+    val type: String? = null,
+    val language: String? = null,
+    val content: String? = null,
+    @SerialName("lrc_content") val lrcContent: String? = null,
+    @SerialName("plain_text") val plainText: String? = null,
+    @SerialName("is_synced") val isSynced: Boolean = false,
+    val lines: List<LyricsLineDto> = emptyList(),
+)
+
+@Serializable
+data class LikeTrackBody(@SerialName("track_id") val trackId: String)
+
+@Serializable
+data class FollowArtistBody(@SerialName("artist_id") val artistId: String)
+
+@Serializable
+data class CreatePlaylistBody(
+    val name: String,
+    val description: String = "",
+    @SerialName("is_public") val isPublic: Boolean = true,
+)
+
+@Serializable
+data class UpdatePlaylistBody(
+    val name: String,
+)
+
+@Serializable
+data class AddPlaylistTrackBody(@SerialName("track_id") val trackId: String)
+
+@Serializable
+data class DiscoverWeeklyDto(
+    val tracks: List<TrackDto> = emptyList(),
+)
+
+@Serializable
+data class ReorderPlaylistTrackBody(
+    @SerialName("track_id") val trackId: String,
+    @SerialName("new_position") val newPosition: Int,
+)
+
+interface MusicApi {
+    // Home discovery
+    @GET("tracks/featured")
+    suspend fun getFeatured(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+
+    @GET("tracks/new-releases")
+    suspend fun getNewReleases(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+
+    @GET("tracks/popular")
+    suspend fun getPopular(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+
+    @GET("home/recently-played")
+    suspend fun getRecentlyPlayed(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+
+    @GET("recommendations/for-you")
+    suspend fun getForYou(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+
+    @GET("recommendations/discover-weekly")
+    suspend fun getDiscoverWeekly(@Query("limit") limit: Int = 15): ApiEnvelope<DiscoverWeeklyDto>
+
+    @GET("recommendations/similar/{trackId}")
+    suspend fun getSimilarTracks(
+        @Path("trackId") trackId: String,
+        @Query("limit") limit: Int = 12,
+    ): ApiEnvelope<PagedTracksDto>
+
+    @GET("recommendations/genre/{genre}")
+    suspend fun getTracksByGenre(
+        @Path("genre") genre: String,
+        @Query("limit") limit: Int = 20,
+    ): ApiEnvelope<PagedTracksDto>
+
+    // Player & Lyrics
+    @GET("player/tracks/{id}")
+    suspend fun getPlaybackTrack(@Path("id") trackId: String): ApiEnvelope<TrackDto>
+
+    @GET("tracks/{trackId}/lyrics")
+    suspend fun getTrackLyrics(@Path("trackId") trackId: String): ApiEnvelope<LyricsDto>
+
+    // Search
+    @GET("search")
+    suspend fun search(
+        @Query("q") query: String,
+        @Query("limit") limit: Int = 20,
+    ): ApiEnvelope<SearchResponseDto>
+
+    // Catalog details
+    @GET("catalog/albums/{albumID}")
+    suspend fun getAlbum(@Path("albumID") albumId: String): ApiEnvelope<AlbumDto>
+
+    @GET("catalog/albums/{albumID}/tracks")
+    suspend fun getAlbumTracks(@Path("albumID") albumId: String): ApiEnvelope<List<TrackDto>>
+
+    @GET("catalog/artists/{artistID}")
+    suspend fun getArtist(@Path("artistID") artistId: String): ApiEnvelope<ArtistDto>
+
+    @GET("catalog/artists/{artistID}/top-tracks")
+    suspend fun getArtistTopTracks(@Path("artistID") artistId: String): ApiEnvelope<List<TrackDto>>
+
+    // Library
+    @GET("library/tracks")
+    suspend fun getLikedTracks(): ApiEnvelope<List<TrackDto>>
+
+    @POST("library/tracks/like")
+    suspend fun likeTrack(@Body body: LikeTrackBody): ApiEnvelope<Unit>
+
+    @DELETE("library/tracks/{trackId}/like")
+    suspend fun unlikeTrack(@Path("trackId") trackId: String): ApiEnvelope<Unit>
+
+    @GET("library/artists")
+    suspend fun getFollowedArtists(): ApiEnvelope<List<ArtistDto>>
+
+    @POST("library/artists/follow")
+    suspend fun followArtist(@Body body: FollowArtistBody): ApiEnvelope<Unit>
+
+    @DELETE("library/artists/{artistId}/follow")
+    suspend fun unfollowArtist(@Path("artistId") artistId: String): ApiEnvelope<Unit>
+
+    // Playlists
+    @GET("playlists/me")
+    suspend fun getMyPlaylists(): ApiEnvelope<List<PlaylistDto>>
+
+    @GET("playlists/{id}")
+    suspend fun getPlaylist(@Path("id") playlistId: String): ApiEnvelope<PlaylistDto>
+
+    @POST("playlists")
+    suspend fun createPlaylist(@Body body: CreatePlaylistBody): ApiEnvelope<PlaylistDto>
+
+    @DELETE("playlists/{id}")
+    suspend fun deletePlaylist(@Path("id") playlistId: String): ApiEnvelope<Unit>
+
+    @PUT("playlists/{id}")
+    suspend fun updatePlaylist(
+        @Path("id") playlistId: String,
+        @Body body: UpdatePlaylistBody,
+    ): ApiEnvelope<PlaylistDto>
+
+    @POST("playlists/{id}/tracks")
+    suspend fun addTrackToPlaylist(
+        @Path("id") playlistId: String,
+        @Body body: AddPlaylistTrackBody,
+    ): ApiEnvelope<Unit>
+
+    @DELETE("playlists/{id}/tracks/{trackId}")
+    suspend fun removeTrackFromPlaylist(
+        @Path("id") playlistId: String,
+        @Path("trackId") trackId: String,
+    ): ApiEnvelope<Unit>
+
+    @PUT("playlists/{id}/tracks/reorder")
+    suspend fun reorderPlaylistTrack(
+        @Path("id") playlistId: String,
+        @Body body: ReorderPlaylistTrackBody,
+    ): ApiEnvelope<Unit>
+}

@@ -1,0 +1,159 @@
+package ir.muse.app
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import ir.muse.app.core.datastore.UserPreferencesStore
+import ir.muse.app.core.network.AuthInterceptor
+import ir.muse.app.core.network.TokenRefreshAuthenticator
+import ir.muse.app.core.security.SecureTokenStorage
+import ir.muse.app.data.auth.AuthApi
+import ir.muse.app.data.auth.AuthRepository
+import ir.muse.app.data.music.MusicApi
+import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.playback.controller.PlaybackController
+import ir.muse.app.playback.sync.DeviceRealtimeApi
+import ir.muse.app.playback.sync.DeviceSyncManager
+import kotlinx.serialization.json.Json
+import okhttp3.Cache
+import okhttp3.CacheControl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import retrofit2.Retrofit
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Clean manual DI container mirroring the Go backend's internal/app/container.go.
+ */
+@OptIn(UnstableApi::class)
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+        isLenient = true
+    }
+
+    val tokenStorage = SecureTokenStorage(appContext)
+    val userPreferences = UserPreferencesStore(appContext)
+
+    // 250 MB persistent LRU audio cache stored in filesDir so Android does NOT purge it on app updates
+    val audioCache: SimpleCache by lazy {
+        val cacheDir = File(appContext.filesDir, "muse_audio_cache")
+        val evictor = LeastRecentlyUsedCacheEvictor(250L * 1024L * 1024L)
+        SimpleCache(cacheDir, evictor, StandaloneDatabaseProvider(appContext))
+    }
+
+    // 20 MB HTTP disk cache for GET catalog / lyrics / playlist metadata
+    val httpCache: Cache = Cache(
+        directory = File(appContext.cacheDir, "muse_http_cache"),
+        maxSize = 20L * 1024L * 1024L,
+    )
+
+    fun isOnline(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    // Serve cached GET responses (up to 7 days stale) when offline
+    private val offlineCacheInterceptor = Interceptor { chain ->
+        var request = chain.request()
+        if (request.method == "GET" && !isOnline()) {
+            val cacheControl = CacheControl.Builder()
+                .onlyIfCached()
+                .maxStale(7, TimeUnit.DAYS)
+                .build()
+            request = request.newBuilder()
+                .cacheControl(cacheControl)
+                .build()
+        }
+        chain.proceed(request)
+    }
+
+    private val refreshClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    lateinit var authRepository: AuthRepository
+        private set
+
+    private val apiHost: String = BuildConfig.API_BASE_URL.toHttpUrlOrNull()?.host.orEmpty()
+    private val authInterceptor = AuthInterceptor(tokenStorage, apiHost)
+
+    private val authenticator = TokenRefreshAuthenticator(
+        baseUrl = BuildConfig.API_BASE_URL,
+        tokenStorage = tokenStorage,
+        json = json,
+        refreshClient = refreshClient,
+        onSessionExpired = {
+            if (::authRepository.isInitialized) authRepository.onSessionExpired()
+        },
+    )
+
+    val okHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .cache(httpCache)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .addInterceptor(offlineCacheInterceptor)
+        .addInterceptor(authInterceptor)
+        .authenticator(authenticator)
+        .build()
+
+    val streamingOkHttpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .addInterceptor(authInterceptor)
+        .authenticator(authenticator)
+        .build()
+
+    private val retrofit: Retrofit = Retrofit.Builder()
+        .baseUrl(BuildConfig.API_BASE_URL)
+        .client(okHttpClient)
+        .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+        .build()
+
+    val authApi: AuthApi = retrofit.create(AuthApi::class.java)
+    val musicApi: MusicApi = retrofit.create(MusicApi::class.java)
+    val deviceRealtimeApi: DeviceRealtimeApi = retrofit.create(DeviceRealtimeApi::class.java)
+
+    val musicRepository = MusicRepository(
+        api = musicApi,
+        apiBaseUrl = BuildConfig.API_BASE_URL,
+    )
+
+    val playbackController = PlaybackController(
+        context = appContext,
+        musicRepository = musicRepository,
+    )
+
+    val deviceSyncManager = DeviceSyncManager(
+        context = appContext,
+        api = deviceRealtimeApi,
+        apiBaseUrl = BuildConfig.API_BASE_URL,
+        wsClient = okHttpClient,
+        json = json,
+        playbackController = playbackController,
+        musicRepository = musicRepository,
+    )
+
+    init {
+        authRepository = AuthRepository(authApi, tokenStorage)
+    }
+}

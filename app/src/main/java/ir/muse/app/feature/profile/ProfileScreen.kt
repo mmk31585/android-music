@@ -1,0 +1,285 @@
+package ir.muse.app.feature.profile
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import ir.muse.app.core.datastore.UserPreferencesStore
+import ir.muse.app.core.designsystem.accentColorForName
+import ir.muse.app.data.auth.AuthRepository
+import ir.muse.app.domain.model.User
+import ir.muse.app.feature.auth.NamedAvatarPicker
+import kotlinx.coroutines.launch
+import java.io.File
+
+private fun dirSizeMb(dir: File): Double {
+    if (!dir.exists()) return 0.0
+    val bytes = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    return bytes / (1024.0 * 1024.0)
+}
+
+/**
+ * Profile & Settings screen built with Material 3 implicit containment:
+ * single solid surface, section titles, and subtle outlineVariant dividers
+ * instead of nested rounded bordered cards.
+ */
+@Composable
+fun ProfileScreen(
+    user: User,
+    authRepository: AuthRepository,
+    onBack: () -> Unit,
+    onLoggedOut: () -> Unit,
+    userPreferences: UserPreferencesStore? = null,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var displayName by remember(user.displayName) { mutableStateOf(user.displayName) }
+    var selectedAvatar by remember(user.avatarUrl) { mutableStateOf(user.avatarUrl) }
+    var saving by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    val isRtl = userPreferences?.isRtl?.collectAsState(initial = true)?.value ?: true
+    val audioQuality = userPreferences?.audioQuality?.collectAsState(initial = "auto")?.value ?: "auto"
+    val accentName = userPreferences?.accentColor?.collectAsState(initial = "turquoise")?.value ?: "turquoise"
+    var cacheMb by remember {
+        mutableStateOf(
+            dirSizeMb(File(context.filesDir, "muse_audio_cache")) +
+                dirSizeMb(File(context.cacheDir, "muse_http_cache")) +
+                dirSizeMb(File(context.cacheDir, "muse_image_cache")),
+        )
+    }
+
+    val colorScheme = MaterialTheme.colorScheme
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colorScheme.background)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = colorScheme.onBackground)
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                user.displayName.ifBlank { user.username },
+                style = MaterialTheme.typography.headlineSmall,
+                color = colorScheme.onBackground,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                "@${user.username}",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+        }
+
+        OutlinedTextField(
+            value = displayName,
+            onValueChange = { displayName = it },
+            label = { Text("نام نمایشی") },
+            singleLine = true,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        NamedAvatarPicker(
+            selectedUrl = selectedAvatar,
+            onSelect = { selectedAvatar = it },
+        )
+
+        Button(
+            onClick = {
+                saving = true
+                statusMessage = null
+                scope.launch {
+                    authRepository.updateProfile(
+                        displayName = displayName.trim().takeIf { it.isNotEmpty() },
+                        avatarUrl = selectedAvatar,
+                    )
+                        .onSuccess { statusMessage = "تغییرات ذخیره شد" }
+                        .onFailure { statusMessage = it.message ?: "خطا در ذخیره تغییرات" }
+                    saving = false
+                }
+            },
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colorScheme.primary,
+                contentColor = colorScheme.onPrimary,
+            ),
+        ) {
+            Text(if (saving) "در حال ذخیره..." else "ذخیره تغییرات")
+        }
+
+        if (!statusMessage.isNullOrBlank()) {
+            Text(
+                text = statusMessage!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.primary,
+            )
+        }
+
+        HorizontalDivider(color = colorScheme.outlineVariant)
+
+        Text(
+            "تنظیمات",
+            style = MaterialTheme.typography.titleMedium,
+            color = colorScheme.onBackground,
+            fontWeight = FontWeight.Bold,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("چیدمان راست‌به‌چپ (فارسی)", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+                Text(
+                    if (isRtl) "فعال (RTL)" else "غیرفعال (LTR)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = isRtl,
+                onCheckedChange = { checked -> scope.launch { userPreferences?.setRtl(checked) } },
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("رنگ اصلی برنامه", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf("turquoise", "amber", "violet", "coral").forEach { name ->
+                    val swatchColor = accentColorForName(name)
+                    val selected = accentName == name
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(swatchColor)
+                            .then(
+                                if (selected) {
+                                    Modifier.border(3.dp, colorScheme.onBackground, CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable(role = Role.RadioButton) {
+                                scope.launch { userPreferences?.setAccentColor(name) }
+                            },
+                    )
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("کیفیت پخش صدا", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("auto" to "خودکار", "high" to "عالی", "normal" to "معمولی").forEach { (key, label) ->
+                    FilterChip(
+                        selected = audioQuality == key,
+                        onClick = { scope.launch { userPreferences?.setAudioQuality(key) } },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("حافظه موقت (کش)", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+                Text(
+                    String.format("%.1f مگابایت", cacheMb),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    runCatching {
+                        File(context.cacheDir, "muse_http_cache").deleteRecursively()
+                        File(context.cacheDir, "muse_image_cache").deleteRecursively()
+                    }
+                    cacheMb = dirSizeMb(File(context.filesDir, "muse_audio_cache")) +
+                        dirSizeMb(File(context.cacheDir, "muse_http_cache")) +
+                        dirSizeMb(File(context.cacheDir, "muse_image_cache"))
+                },
+                shape = CircleShape,
+            ) {
+                Text("پاکسازی")
+            }
+        }
+
+        HorizontalDivider(color = colorScheme.outlineVariant)
+
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    authRepository.logout()
+                    onLoggedOut()
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            shape = CircleShape,
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = colorScheme.error)
+            Text(" خروج از حساب", color = colorScheme.error)
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}

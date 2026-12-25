@@ -1,0 +1,1276 @@
+package ir.muse.app.feature.player
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ir.muse.app.core.designsystem.BorderDefault
+import ir.muse.app.core.designsystem.BorderSubtle
+import ir.muse.app.core.designsystem.CanvasObsidian
+import ir.muse.app.core.designsystem.DangerCoral
+import ir.muse.app.core.designsystem.DangerSubtle
+import ir.muse.app.core.designsystem.LyricsLineStyle
+import ir.muse.app.core.designsystem.MuseArtworkImage
+import ir.muse.app.core.designsystem.MuseTrackRow
+import ir.muse.app.core.designsystem.OnTurquoise
+import ir.muse.app.core.designsystem.SaffronAmber
+import ir.muse.app.core.designsystem.Surface1
+import ir.muse.app.core.designsystem.Surface2
+import ir.muse.app.core.designsystem.Surface3
+import ir.muse.app.core.designsystem.SurfaceDialog
+import ir.muse.app.core.designsystem.TextMuted
+import ir.muse.app.core.designsystem.TextPrimary
+import ir.muse.app.core.designsystem.TextSecondary
+import ir.muse.app.core.designsystem.TextTertiary
+import ir.muse.app.core.designsystem.Turquoise
+import ir.muse.app.core.designsystem.TurquoiseSubtle
+import ir.muse.app.core.designsystem.formatDuration
+import ir.muse.app.data.music.LrcParser
+import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.domain.model.Lyrics
+import ir.muse.app.domain.model.PlaybackState
+import ir.muse.app.domain.model.Playlist
+import ir.muse.app.domain.model.RepeatMode
+import ir.muse.app.playback.controller.PlaybackController
+import ir.muse.app.playback.sync.DeviceSyncManager
+import kotlinx.coroutines.launch
+
+@Composable
+fun MiniPlayerBar(
+    state: PlaybackState,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+    onPrevious: () -> Unit = {},
+    onToggleLike: (() -> Unit)? = null,
+) {
+    val track = state.currentTrack ?: return
+    val accent = rememberTrackAccentColor(track.coverUrl, MaterialTheme.colorScheme.primary)
+    val onAccent = contrastOnColor(accent)
+    val dragX = remember { Animatable(0f) }
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .graphicsLayer {
+                translationX = dragX.value * 0.35f
+            }
+            .shadow(8.dp, RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(26.dp))
+            .background(Surface2)
+            .pointerInput(Unit) {
+                var totalDragY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { totalDragY = 0f },
+                    onVerticalDrag = { _, dragAmount ->
+                        totalDragY += dragAmount
+                    },
+                    onDragEnd = {
+                        if (totalDragY < -55f) onExpand()
+                    },
+                )
+            }
+            .pointerInput(track.id) {
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { _, dragAmount ->
+                        coroutineScope.launch {
+                            dragX.snapTo((dragX.value + dragAmount).coerceIn(-180f, 180f))
+                        }
+                    },
+                    onDragEnd = {
+                        val dx = dragX.value
+                        coroutineScope.launch {
+                            when {
+                                dx < -85f -> onNext()
+                                dx > 85f -> onPrevious()
+                            }
+                            dragX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                        }
+                    },
+                    onDragCancel = {
+                        coroutineScope.launch {
+                            dragX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                        }
+                    },
+                )
+            }
+            .clickable(onClick = onExpand),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MuseArtworkImage(
+                url = track.coverUrl,
+                contentDescription = track.title,
+                modifier = Modifier.size(46.dp),
+                shape = RoundedCornerShape(16.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artistName, style = MaterialTheme.typography.bodySmall, color = TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onToggleLike != null) {
+                        IconButton(onClick = onToggleLike, modifier = Modifier.size(44.dp)) {
+                            Icon(
+                                imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (track.isLiked) "حذف لایک" else "لایک",
+                                tint = if (track.isLiked) accent else TextSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                            .clickable(onClick = onTogglePlay),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (state.isBuffering) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = onAccent, strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (state.isPlaying) "توقف" else "پخش",
+                                tint = onAccent,
+                            )
+                        }
+                    }
+                    IconButton(onClick = onNext) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = TextSecondary)
+                    }
+                }
+            }
+        }
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            LinearProgressIndicator(
+                progress = { state.progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(3.5.dp),
+                color = accent,
+                trackColor = BorderSubtle,
+            )
+        }
+    }
+}
+
+private enum class PlayerTab { ARTWORK, LYRICS, QUEUE }
+
+@Composable
+fun FullscreenPlayerScreen(
+    state: PlaybackState,
+    controller: PlaybackController,
+    musicRepository: MusicRepository,
+    onDismiss: () -> Unit,
+    isGuest: Boolean = false,
+    deviceSyncManager: DeviceSyncManager? = null,
+    onOpenArtist: ((String) -> Unit)? = null,
+    onOpenAlbum: ((String) -> Unit)? = null,
+) {
+    val track = state.currentTrack ?: return
+    val accent = rememberTrackAccentColor(track.coverUrl, MaterialTheme.colorScheme.primary)
+    val onAccent = contrastOnColor(accent)
+    var activeTab by remember { mutableStateOf(PlayerTab.ARTWORK) }
+    var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
+    var lyricsLoading by remember(track.id) { mutableStateOf(true) }
+    var lyricsError by remember(track.id) { mutableStateOf<String?>(null) }
+    var lyricsRetryKey by remember(track.id) { mutableStateOf(0) }
+
+    // Smooth local slider drag state so positionTicker never fights the user's thumb
+    var isDragging by remember { mutableStateOf(false) }
+    var dragProgress by remember { mutableFloatStateOf(0f) }
+
+    val displayedProgress = if (isDragging) dragProgress else state.progress.coerceIn(0f, 1f)
+    val displayedPositionMs = if (isDragging && state.durationMs > 0L) {
+        (dragProgress * state.durationMs).toLong()
+    } else {
+        state.positionMs
+    }
+
+    val hasLyrics = remember(lyrics) { lyrics?.lines?.isNotEmpty() == true }
+
+    LaunchedEffect(lyricsLoading, hasLyrics, activeTab) {
+        if (!lyricsLoading && !hasLyrics && activeTab == PlayerTab.LYRICS) {
+            activeTab = PlayerTab.ARTWORK
+        }
+    }
+
+    LaunchedEffect(track.id, lyricsRetryKey) {
+        lyrics = null
+        lyricsError = null
+        lyricsLoading = true
+        musicRepository.getLyrics(track.id)
+            .onSuccess { lyrics = it }
+            .onFailure { lyricsError = it.message }
+        lyricsLoading = false
+    }
+
+    val artworkScaleState = animateFloatAsState(
+        targetValue = if (state.isPlaying) 1f else 0.93f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "artworkScale",
+    )
+
+    val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    var isLiked by remember(track.id) { mutableStateOf(track.isLiked) }
+    var showHeartBurst by remember { mutableStateOf(false) }
+    var sleepTimerMinutes by remember { mutableStateOf<Int?>(null) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var showDevicesDialog by remember { mutableStateOf(false) }
+
+    if (showDevicesDialog && deviceSyncManager != null) {
+        val remoteDevices = deviceSyncManager.devices.collectAsState().value
+        LaunchedEffect(Unit) { deviceSyncManager.refreshDevices() }
+        AlertDialog(
+            onDismissRequest = { showDevicesDialog = false },
+            containerColor = SurfaceDialog,
+            title = { Text("دستگاه‌های متصل", color = TextPrimary) },
+            text = {
+                if (remoteDevices.isEmpty()) {
+                    Text(
+                        text = "دستگاه آنلاین دیگری روی این حساب پیدا نشد. برنامه وب را باز کن.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        remoteDevices.forEach { dev ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .background(Surface2)
+                                    .clickable {
+                                        deviceSyncManager.sendRemoteCommandOrTransfer(dev.deviceId, "TRANSFER")
+                                        showDevicesDialog = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = dev.deviceName?.takeIf { it.isNotBlank() } ?: dev.deviceType,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (dev.online) "آنلاین — لمس برای انتقال پخش" else "آفلاین",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (dev.online) accent else TextTertiary,
+                                    )
+                                }
+                                Icon(Icons.Rounded.Devices, contentDescription = null, tint = if (dev.online) accent else TextTertiary)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDevicesDialog = false }) {
+                    Text("بستن", color = TextSecondary)
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(sleepTimerMinutes) {
+        val mins = sleepTimerMinutes ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(mins * 60_000L)
+        if (controller.state.value.isPlaying) {
+            controller.togglePlayPause()
+        }
+        sleepTimerMinutes = null
+    }
+
+    if (showSleepDialog) {
+        AlertDialog(
+            onDismissRequest = { showSleepDialog = false },
+            containerColor = SurfaceDialog,
+            title = { Text("تایمر خواب", color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(null to "خاموش", 15 to "۱۵ دقیقه", 30 to "۳۰ دقیقه", 60 to "۶۰ دقیقه").forEach { (mins, label) ->
+                        val selected = sleepTimerMinutes == mins
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable {
+                                    sleepTimerMinutes = mins
+                                    showSleepDialog = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium, color = if (selected) accent else TextPrimary)
+                            if (selected) {
+                                Text("فعال", style = MaterialTheme.typography.labelSmall, color = accent)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSleepDialog = false }) {
+                    Text("بستن", color = TextSecondary)
+                }
+            },
+        )
+    }
+
+    // Pull-down to dismiss offset: synchronous float state read only in graphicsLayer
+    // (zero coroutine spawns per touch event, no flash-back during exit animation)
+    var isDismissDragging by remember { mutableStateOf(false) }
+    var dismissDragY by remember { mutableFloatStateOf(0f) }
+    val animatedDismissYState = animateFloatAsState(
+        targetValue = if (isDismissDragging) dismissDragY else dismissDragY,
+        animationSpec = if (isDismissDragging) {
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 10000f)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+        },
+        label = "dismissY",
+    )
+
+    // Swipe cover left/right offset: synchronous float state (zero coroutine churn)
+    var isCoverDragging by remember(track.id) { mutableStateOf(false) }
+    var coverDragXRaw by remember(track.id) { mutableFloatStateOf(0f) }
+    val animatedCoverXState = animateFloatAsState(
+        targetValue = coverDragXRaw,
+        animationSpec = if (isCoverDragging) {
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 10000f)
+        } else {
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+        },
+        label = "coverX",
+    )
+    val prevTrack = remember(state.queue, state.currentIndex) {
+        state.queue.getOrNull(state.currentIndex - 1)
+    }
+    val nextTrack = remember(state.queue, state.currentIndex) {
+        state.queue.getOrNull(state.currentIndex + 1)
+    }
+
+    LaunchedEffect(showHeartBurst) {
+        if (showHeartBurst) {
+            kotlinx.coroutines.delay(520L)
+            showHeartBurst = false
+        }
+    }
+
+    val headerDragModifier = Modifier.pointerInput(Unit) {
+        detectVerticalDragGestures(
+            onDragStart = { isDismissDragging = true },
+            onVerticalDrag = { _, dragAmount ->
+                dismissDragY = (dismissDragY + dragAmount).coerceAtLeast(0f)
+            },
+            onDragEnd = {
+                isDismissDragging = false
+                if (dismissDragY > 180f) {
+                    onDismiss()
+                } else {
+                    dismissDragY = 0f
+                }
+            },
+            onDragCancel = {
+                isDismissDragging = false
+                dismissDragY = 0f
+            },
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val dy = if (isDismissDragging) dismissDragY else animatedDismissYState.value
+                translationY = dy
+                alpha = (1f - dy / 1400f).coerceIn(0.65f, 1f)
+            }
+            .drawBehind {
+                drawRect(CanvasObsidian)
+                drawRect(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.28f),
+                            CanvasObsidian.copy(alpha = 0.96f),
+                            CanvasObsidian,
+                        ),
+                    ),
+                )
+            }
+            .then(if (activeTab == PlayerTab.ARTWORK) headerDragModifier else Modifier)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        // Subtle mobile drag handle pill (push down to close)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (activeTab != PlayerTab.ARTWORK) headerDragModifier else Modifier)
+                .padding(bottom = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(40.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.26f)),
+            )
+        }
+        // Minimal top header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (activeTab != PlayerTab.ARTWORK) headerDragModifier else Modifier),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Surface2.copy(alpha = 0.65f)),
+            ) {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "بستن", tint = TextPrimary, modifier = Modifier.size(26.dp))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("در حال پخش", style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
+                if (!track.albumTitle.isNullOrBlank()) {
+                    Text(
+                        text = track.albumTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (track.albumId.isNotBlank() && onOpenAlbum != null) accent else TextTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (track.albumId.isNotBlank() && onOpenAlbum != null) {
+                            Modifier.clickable {
+                                onDismiss()
+                                onOpenAlbum(track.albumId)
+                            }
+                        } else Modifier,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(
+                    onClick = { activeTab = if (activeTab == PlayerTab.LYRICS) PlayerTab.ARTWORK else PlayerTab.LYRICS },
+                    enabled = !lyricsLoading && hasLyrics,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (activeTab == PlayerTab.LYRICS && hasLyrics) accent.copy(alpha = 0.18f) else Color.Transparent),
+                ) {
+                    Icon(
+                        Icons.Rounded.Lyrics,
+                        contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
+                        tint = when {
+                            !lyricsLoading && !hasLyrics -> TextTertiary.copy(alpha = 0.35f)
+                            activeTab == PlayerTab.LYRICS -> accent
+                            else -> TextSecondary
+                        },
+                    )
+                }
+                IconButton(
+                    onClick = { activeTab = if (activeTab == PlayerTab.QUEUE) PlayerTab.ARTWORK else PlayerTab.QUEUE },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (activeTab == PlayerTab.QUEUE) accent.copy(alpha = 0.18f) else Color.Transparent),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = "صف پخش",
+                        tint = if (activeTab == PlayerTab.QUEUE) accent else TextSecondary,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // Inline playback error banner
+        if (!state.error.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DangerSubtle)
+                    .border(1.dp, DangerCoral.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = DangerCoral, modifier = Modifier.size(18.dp))
+                Text(state.error, style = MaterialTheme.typography.bodySmall, color = DangerCoral, maxLines = 2)
+            }
+        }
+
+        // Center content area
+        val currentLyrics = lyrics
+        val liveIndex = remember(currentLyrics, state.positionMs) {
+            val l = currentLyrics ?: return@remember -1
+            if (l.lines.isEmpty()) return@remember -1
+            if (l.isSynced) LrcParser.activeLineIndex(l.lines, state.positionMs) else 0
+        }
+
+        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                targetState = activeTab,
+                transitionSpec = {
+                    fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(140, easing = FastOutSlowInEasing))
+                },
+                label = "playerTab",
+            ) { tab ->
+                when (tab) {
+                    PlayerTab.ARTWORK -> {
+                        // Artwork stays locked vertically; swipe left/right peeks & skips next/prev track; double-tap likes
+                        val dragPx = if (isCoverDragging) coverDragXRaw else animatedCoverXState.value
+                        val peekTrack = if (dragPx < -12f) nextTrack else if (dragPx > 12f) prevTrack else null
+                        val peekLabel = if (dragPx < -12f) "بعدی" else "قبلی"
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clipToBounds()
+                                .pointerInput(track.id) {
+                                    detectTapGestures(
+                                        onDoubleTap = {
+                                            if (!isGuest) {
+                                                val prev = isLiked
+                                                isLiked = !prev
+                                                showHeartBurst = true
+                                                coroutineScope.launch {
+                                                    musicRepository.toggleLikeTrack(track.copy(isLiked = prev))
+                                                        .onFailure { isLiked = prev }
+                                                }
+                                            }
+                                        },
+                                    )
+                                }
+                                .pointerInput(track.id, nextTrack?.id, prevTrack?.id) {
+                                    val threshold = size.width * 0.24f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { isCoverDragging = true },
+                                        onHorizontalDrag = { _, dragAmount ->
+                                            val raw = coverDragXRaw + dragAmount
+                                            val maxLeft = if (nextTrack != null) -size.width * 0.85f else -size.width * 0.14f
+                                            val maxRight = if (prevTrack != null) size.width * 0.85f else size.width * 0.14f
+                                            coverDragXRaw = raw.coerceIn(maxLeft, maxRight)
+                                        },
+                                        onDragEnd = {
+                                            isCoverDragging = false
+                                            val dx = coverDragXRaw
+                                            when {
+                                                dx < -threshold && nextTrack != null -> {
+                                                    coverDragXRaw = 0f
+                                                    controller.skipNext()
+                                                }
+                                                dx > threshold && prevTrack != null -> {
+                                                    coverDragXRaw = 0f
+                                                    controller.skipPrevious()
+                                                }
+                                                else -> {
+                                                    coverDragXRaw = 0f
+                                                }
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            isCoverDragging = false
+                                            coverDragXRaw = 0f
+                                        },
+                                    )
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val containerWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+                            val dragFraction = (kotlin.math.abs(dragPx) / containerWidthPx).coerceIn(0f, 1f)
+
+                            // Adjacent track peek card sliding in from left/right edge
+                            if (peekTrack != null) {
+                                Column(
+                                    modifier = Modifier
+                                        .graphicsLayer {
+                                            val dir = if (dragPx < 0f) 1f else -1f
+                                            translationX = dragPx + dir * containerWidthPx * 0.90f
+                                            val s = 0.88f + dragFraction * 0.12f
+                                            scaleX = s
+                                            scaleY = s
+                                            alpha = (0.35f + dragFraction * 0.65f).coerceIn(0f, 1f)
+                                        },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    MuseArtworkImage(
+                                        url = peekTrack.coverUrl,
+                                        contentDescription = peekTrack.title,
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.88f)
+                                            .aspectRatio(1f),
+                                        shape = RoundedCornerShape(28.dp),
+                                        iconSize = 52.dp,
+                                    )
+                                    Text(
+                                        text = "$peekLabel: ${peekTrack.title}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            // Active track artwork — full-bleed square centered evenly between header & lyrics
+                            Box(contentAlignment = Alignment.Center) {
+                                MuseArtworkImage(
+                                    url = track.coverUrl,
+                                    contentDescription = track.title,
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.98f)
+                                        .aspectRatio(1f)
+                                        .graphicsLayer {
+                                            val s = artworkScaleState.value * (1f - dragFraction * 0.10f)
+                                            translationX = dragPx
+                                            scaleX = s
+                                            scaleY = s
+                                            alpha = (1f - dragFraction * 0.35f).coerceIn(0.6f, 1f)
+                                        },
+                                    shape = RoundedCornerShape(28.dp),
+                                    iconSize = 64.dp,
+                                )
+
+                                // Brief heart feedback on double-tap
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = showHeartBurst,
+                                    enter = fadeIn(tween(120)),
+                                    exit = fadeOut(tween(260)),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(84.dp)
+                                            .clip(CircleShape)
+                                            .background(CanvasObsidian.copy(alpha = 0.6f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                            contentDescription = null,
+                                            tint = if (isLiked) accent else TextPrimary,
+                                            modifier = Modifier.size(44.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    PlayerTab.LYRICS -> {
+                        val l = lyrics
+                        if (lyricsLoading) {
+                            CircularProgressIndicator(color = Turquoise, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                        } else if (lyricsError != null) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("خطا در دریافت متن آهنگ.", color = DangerCoral, style = MaterialTheme.typography.bodyMedium)
+                                androidx.compose.material3.TextButton(onClick = { lyricsRetryKey++ }) {
+                                    Text("تلاش مجدد", color = accent, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        } else if (l == null || l.lines.isEmpty()) {
+                            Text("متنی برای این آهنگ ثبت نشده است.", color = TextTertiary, style = MaterialTheme.typography.bodyMedium)
+                        } else {
+                            val activeIndex = remember(l.lines, l.isSynced, state.positionMs) {
+                                if (l.isSynced) LrcParser.activeLineIndex(l.lines, state.positionMs) else -1
+                            }
+                            val listState = rememberLazyListState()
+                            LaunchedEffect(activeIndex) {
+                                if (activeIndex >= 0) listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+                            }
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(vertical = 28.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                itemsIndexed(l.lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
+                                    val isActive = idx == activeIndex
+                                    Text(
+                                        text = line.text,
+                                        style = LyricsLineStyle.copy(
+                                            textDirection = TextDirection.Content,
+                                            textAlign = TextAlign.Center,
+                                        ),
+                                        color = when {
+                                            !l.isSynced -> TextPrimary
+                                            isActive -> accent
+                                            else -> TextMuted
+                                        },
+                                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(enabled = l.isSynced) { controller.seekTo(line.timeMs) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    PlayerTab.QUEUE -> {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "صف پخش",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = TextPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "${state.queue.size} آهنگ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextTertiary,
+                                    )
+                                    if (state.queue.size > 1) {
+                                        TextButton(onClick = { controller.clearQueue() }) {
+                                            Text("پاکسازی", style = MaterialTheme.typography.labelSmall, color = accent)
+                                        }
+                                    }
+                                }
+                            }
+                            if (state.queue.isEmpty()) {
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("صف پخش خالی است.", color = TextTertiary, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    itemsIndexed(state.queue, key = { idx, item -> "q_${idx}_${item.id}" }) { idx, item ->
+                                        val isCurrent = idx == state.currentIndex
+                                        MuseTrackRow(
+                                            track = item,
+                                            isActive = isCurrent,
+                                            onClick = { controller.playFromQueueIndex(idx) },
+                                            trailing = if (!isCurrent) {
+                                                {
+                                                    IconButton(onClick = { controller.removeFromQueue(idx) }) {
+                                                        Icon(
+                                                            Icons.Rounded.Close,
+                                                            contentDescription = "حذف از صف",
+                                                            tint = TextTertiary,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                }
+                                            } else null,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Fixed-height live line-by-line lyric strip strictly between cover and controls
+        if (activeTab == PlayerTab.ARTWORK) {
+            val hasLine = currentLyrics != null &&
+                currentLyrics.lines.isNotEmpty() &&
+                liveIndex in currentLyrics.lines.indices
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clipToBounds()
+                    .clickable(enabled = hasLine) { activeTab = PlayerTab.LYRICS }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (hasLine) {
+                    val lines = currentLyrics!!.lines
+                    val safeIndex = liveIndex.coerceIn(0, lines.lastIndex)
+                    // Pure vertical line move — no fade/rewrite effect, zero cover shift
+                    AnimatedContent(
+                        targetState = safeIndex,
+                        transitionSpec = {
+                            slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it } togetherWith
+                                slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { -it }
+                        },
+                        label = "liveLyricMove",
+                    ) { idx ->
+                        val lineText = lines.getOrNull(idx)?.text.orEmpty()
+                        Text(
+                            text = lineText,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                lineHeight = 22.sp,
+                                textDirection = TextDirection.Content,
+                                textAlign = TextAlign.Center,
+                            ),
+                            color = accent,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Track title, artist, Add-to-Playlist & Like toggle
+        var showAddToPlaylist by remember { mutableStateOf(false) }
+        var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+        var playlistsLoading by remember { mutableStateOf(false) }
+        var playlistMessage by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(showAddToPlaylist) {
+            if (!showAddToPlaylist) return@LaunchedEffect
+            playlistsLoading = true
+            playlistMessage = null
+            musicRepository.getMyPlaylists()
+                .onSuccess { playlists = it }
+                .onFailure { playlistMessage = it.message ?: "خطا در دریافت پلی‌لیست‌ها" }
+            playlistsLoading = false
+        }
+
+        if (showAddToPlaylist) {
+            AlertDialog(
+                onDismissRequest = { showAddToPlaylist = false },
+                containerColor = SurfaceDialog,
+                title = { Text("افزودن به پلی‌لیست", color = TextPrimary) },
+                text = {
+                    when {
+                        playlistsLoading -> {
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = accent, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                        playlists.isEmpty() -> {
+                            Text(
+                                text = playlistMessage ?: "هنوز پلی‌لیستی نداری. از کتابخانه یک پلی‌لیست بساز.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                            )
+                        }
+                        else -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (!playlistMessage.isNullOrBlank()) {
+                                    Text(playlistMessage!!, style = MaterialTheme.typography.labelSmall, color = accent)
+                                }
+                                playlists.forEach { pl ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .clickable {
+                                                coroutineScope.launch {
+                                                    musicRepository.addTrackToPlaylist(pl.id, track.id)
+                                                        .onSuccess { showAddToPlaylist = false }
+                                                        .onFailure { playlistMessage = it.message ?: "خطا در افزودن به پلی‌لیست" }
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        MuseArtworkImage(
+                                            url = pl.coverUrl,
+                                            contentDescription = pl.name,
+                                            modifier = Modifier.size(40.dp),
+                                            shape = MaterialTheme.shapes.small,
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(pl.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.labelSmall, color = TextTertiary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showAddToPlaylist = false }) {
+                        Text("بستن", color = TextSecondary)
+                    }
+                },
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(track.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = track.artistName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (track.artistId.isNotBlank() && onOpenArtist != null) accent else TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (track.artistId.isNotBlank() && onOpenArtist != null) {
+                        Modifier.clickable {
+                            onDismiss()
+                            onOpenArtist(track.artistId)
+                        }
+                    } else Modifier,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!isGuest && deviceSyncManager != null) {
+                    IconButton(
+                        onClick = { showDevicesDialog = true },
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Devices,
+                            contentDescription = "دستگاه‌های متصل",
+                            tint = TextSecondary,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { showSleepDialog = true },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = "تایمر خواب",
+                        tint = if (sleepTimerMinutes != null) accent else TextSecondary,
+                    )
+                }
+                val context = LocalContext.current
+                IconButton(
+                    onClick = {
+                        val shareText = buildString {
+                            append(track.title)
+                            if (track.artistName.isNotBlank()) {
+                                append(" — ")
+                                append(track.artistName)
+                            }
+                            append("\nhttps://music-frontend-umber-delta.vercel.app/tracks/${track.id}")
+                        }
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                        }
+                        runCatching {
+                            context.startActivity(android.content.Intent.createChooser(intent, "اشتراک‌گذاری آهنگ"))
+                        }
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Share,
+                        contentDescription = "اشتراک‌گذاری",
+                        tint = TextSecondary,
+                    )
+                }
+                if (!isGuest) {
+                    IconButton(
+                        onClick = { showAddToPlaylist = true },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "افزودن به پلی‌لیست",
+                            tint = TextSecondary,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        val prev = isLiked
+                        isLiked = !prev
+                        coroutineScope.launch {
+                            musicRepository.toggleLikeTrack(track.copy(isLiked = prev))
+                                .onFailure { isLiked = prev }
+                        }
+                    },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
+                        tint = if (isLiked) accent else TextSecondary,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Sleek web-style thin seekbar + transport controls kept strictly LTR
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val trackHeight = if (isDragging) 9.dp else 6.dp
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .pointerInput(state.durationMs) {
+                            detectTapGestures { offset ->
+                                val frac = (offset.x / size.width).coerceIn(0f, 1f)
+                                dragProgress = frac
+                                if (state.durationMs > 0L) {
+                                    controller.seekTo((frac * state.durationMs).toLong())
+                                }
+                            }
+                        }
+                        .pointerInput(state.durationMs) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    isDragging = true
+                                    dragProgress = (offset.x / size.width).coerceIn(0f, 1f)
+                                },
+                                onDragEnd = {
+                                    if (state.durationMs > 0L) {
+                                        controller.seekTo((dragProgress * state.durationMs).toLong())
+                                    }
+                                    isDragging = false
+                                },
+                                onDragCancel = { isDragging = false },
+                                onHorizontalDrag = { change, _ ->
+                                    change.consume()
+                                    dragProgress = (change.position.x / size.width).coerceIn(0f, 1f)
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    val widthPx = constraints.maxWidth.toFloat()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(trackHeight)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(displayedProgress)
+                            .height(trackHeight)
+                            .clip(CircleShape)
+                            .background(accent),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(start = with(androidx.compose.ui.platform.LocalDensity.current) {
+                                ((displayedProgress * widthPx).toDp() - if (isDragging) 11.dp else 8.dp).coerceAtLeast(0.dp)
+                            })
+                            .size(if (isDragging) 22.dp else 16.dp)
+                            .clip(CircleShape)
+                            .background(accent)
+                            .border(2.5.dp, CanvasObsidian, CircleShape),
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        formatDuration(displayedPositionMs),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = TextTertiary,
+                    )
+                    Text(
+                        formatDuration(state.durationMs),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = TextTertiary,
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = { controller.toggleShuffle() }) {
+                            Icon(
+                                Icons.Rounded.Shuffle,
+                                contentDescription = "پخش تصادفی",
+                                tint = if (state.shuffleEnabled) accent else TextTertiary,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(if (state.shuffleEnabled) accent else Color.Transparent),
+                        )
+                    }
+                    IconButton(onClick = { controller.skipPrevious() }) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "قبلی", tint = TextPrimary, modifier = Modifier.size(34.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(accent)
+                            .clickable { controller.togglePlayPause() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (state.isBuffering) {
+                            CircularProgressIndicator(modifier = Modifier.size(26.dp), color = onAccent, strokeWidth = 2.5.dp)
+                        } else {
+                            Icon(
+                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (state.isPlaying) "توقف" else "پخش",
+                                tint = onAccent,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                    }
+                    IconButton(onClick = { controller.skipNext() }) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = TextPrimary, modifier = Modifier.size(34.dp))
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = { controller.cycleRepeatMode() }) {
+                            Icon(
+                                imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = "تکرار",
+                                tint = if (state.repeatMode != RepeatMode.OFF) accent else TextTertiary,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(if (state.repeatMode != RepeatMode.OFF) accent else Color.Transparent),
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}

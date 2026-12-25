@@ -1,0 +1,443 @@
+package ir.muse.app
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.widget.ImageView
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import ir.muse.app.core.designsystem.CanvasObsidian
+import ir.muse.app.core.designsystem.MuseBrandMark
+import ir.muse.app.core.designsystem.MuseTheme
+import ir.muse.app.core.designsystem.Surface1
+import ir.muse.app.core.designsystem.Surface2
+import ir.muse.app.core.designsystem.TextPrimary
+import ir.muse.app.core.designsystem.TextSecondary
+import ir.muse.app.core.designsystem.TextTertiary
+import ir.muse.app.core.designsystem.Turquoise
+import ir.muse.app.core.designsystem.TurquoiseSubtle
+import ir.muse.app.data.auth.AuthState
+import ir.muse.app.feature.auth.AuthScreen
+import ir.muse.app.feature.detail.DetailScreen
+import ir.muse.app.feature.detail.DetailTarget
+import ir.muse.app.feature.home.HomeScreen
+import ir.muse.app.feature.library.LibraryScreen
+import ir.muse.app.feature.onboarding.WelcomeTourDialog
+import ir.muse.app.feature.player.FullscreenPlayerScreen
+import ir.muse.app.feature.player.MiniPlayerBar
+import ir.muse.app.feature.profile.ProfileScreen
+import ir.muse.app.feature.search.SearchScreen
+import ir.muse.app.playback.service.MusePlaybackService
+
+private enum class MainTab { HOME, SEARCH, LIBRARY }
+
+class MainActivity : ComponentActivity() {
+    private var openPlayerSignal by mutableStateOf(0)
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* system handles grant */ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        enableEdgeToEdge()
+
+        if (intent?.getBooleanExtra(MusePlaybackService.EXTRA_OPEN_PLAYER, false) == true) {
+            openPlayerSignal++
+        }
+
+        val container = (application as MuseApplication).container
+        container.playbackController.connect()
+
+        setContent {
+            MuseAppRoot(container, openPlayerSignal)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(MusePlaybackService.EXTRA_OPEN_PLAYER, false)) {
+            openPlayerSignal++
+        }
+    }
+}
+
+@Composable
+private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
+    val authState by container.authRepository.authState.collectAsState()
+    // Recomposition isolation: only observe trackId & presence at root so 500ms position ticks
+    // never recompose Home, Search, Library, Detail, or NavigationBar.
+    val currentTrackId by remember(container) {
+        container.playbackController.state.map { it.currentTrack?.id }.distinctUntilChanged()
+    }.collectAsState(initial = null)
+    val hasTrack = currentTrackId != null
+    val isRtl by container.userPreferences.isRtl.collectAsState(initial = true)
+    val accentName by container.userPreferences.accentColor.collectAsState(initial = "turquoise")
+    val hasSeenTour by container.userPreferences.hasSeenTour.collectAsState(initial = true)
+    var showTour by remember { mutableStateOf(false) }
+
+    LaunchedEffect(hasSeenTour, authState) {
+        if (!hasSeenTour && authState !is AuthState.Loading) {
+            showTour = true
+        }
+    }
+
+    var activeTab by remember { mutableStateOf(MainTab.HOME) }
+    var activeDetail by remember { mutableStateOf<DetailTarget?>(null) }
+    var showPlayer by remember { mutableStateOf(false) }
+    var showProfile by remember { mutableStateOf(false) }
+    var showAuth by remember { mutableStateOf(false) }
+    var isOnline by remember { mutableStateOf(container.isOnline()) }
+    val appScope = rememberCoroutineScope()
+
+    val context = LocalContext.current
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                isOnline = true
+            }
+            override fun onLost(network: Network) {
+                isOnline = container.isOnline()
+            }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                isOnline = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+        }
+        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
+
+    LaunchedEffect(Unit) {
+        container.authRepository.restoreSession()
+    }
+
+    LaunchedEffect(authState) {
+        if (authState is AuthState.Authenticated) {
+            container.deviceSyncManager.start()
+        } else if (authState is AuthState.Unauthenticated) {
+            container.deviceSyncManager.stop()
+        }
+    }
+
+    LaunchedEffect(openPlayerSignal, currentTrackId) {
+        if (openPlayerSignal > 0 && currentTrackId != null) {
+            showPlayer = true
+        }
+    }
+
+    MuseTheme(isRtl = isRtl, accentName = accentName) {
+        when (val state = authState) {
+            is AuthState.Loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF06090B)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            AndroidView(
+                                factory = { ctx ->
+                                    ImageView(ctx).apply {
+                                        scaleType = ImageView.ScaleType.FIT_CENTER
+                                        runCatching {
+                                            val source = ImageDecoder.createSource(ctx.resources, R.raw.muse_splash)
+                                            val drawable = ImageDecoder.decodeDrawable(source)
+                                            setImageDrawable(drawable)
+                                            if (drawable is AnimatedImageDrawable) {
+                                                drawable.start()
+                                            }
+                                        }.onFailure {
+                                            setImageResource(R.drawable.muse_wordmark)
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.size(220.dp),
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.muse_wordmark),
+                                contentDescription = "MUSE",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(220.dp),
+                            )
+                        }
+                        Text(
+                            text = "صدایِ لحظه‌هایِ تو",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .width(132.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(50)),
+                            color = Turquoise,
+                            trackColor = Surface2,
+                        )
+                    }
+                }
+            }
+
+            is AuthState.Unauthenticated, is AuthState.Authenticated -> {
+                val isGuest = state is AuthState.Unauthenticated
+                val authedUser = (state as? AuthState.Authenticated)?.user
+                if (showAuth && isGuest) {
+                    AuthScreen(
+                        authRepository = container.authRepository,
+                        onAuthenticated = {
+                            showAuth = false
+                            activeTab = MainTab.HOME
+                        },
+                        onContinueAsGuest = { showAuth = false },
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize().background(CanvasObsidian)) {
+                        if (showTour) {
+                            WelcomeTourDialog(
+                                onFinish = {
+                                    showTour = false
+                                    appScope.launch { container.userPreferences.setHasSeenTour(true) }
+                                },
+                            )
+                        }
+                        if (showProfile && authedUser != null) {
+                            ProfileScreen(
+                                user = authedUser,
+                                authRepository = container.authRepository,
+                                onBack = { showProfile = false },
+                                onLoggedOut = { showProfile = false },
+                                userPreferences = container.userPreferences,
+                            )
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                                val detail = activeDetail
+                                if (detail != null) {
+                                    DetailScreen(
+                                        target = detail,
+                                        musicRepository = container.musicRepository,
+                                        currentTrackId = currentTrackId,
+                                        onBack = { activeDetail = null },
+                                        onPlayTrack = { track, queue -> container.playbackController.playTrack(track, queue) },
+                                        isGuest = isGuest,
+                                    )
+                                } else {
+                                    when (activeTab) {
+                                        MainTab.HOME -> HomeScreen(
+                                            musicRepository = container.musicRepository,
+                                            currentTrackId = currentTrackId,
+                                            onPlayTrack = { track, queue -> container.playbackController.playTrack(track, queue) },
+                                            onOpenProfile = {
+                                                if (isGuest) showAuth = true else showProfile = true
+                                            },
+                                        )
+                                        MainTab.SEARCH -> SearchScreen(
+                                            musicRepository = container.musicRepository,
+                                            currentTrackId = currentTrackId,
+                                            onPlayTrack = { track, queue -> container.playbackController.playTrack(track, queue) },
+                                            onOpenArtist = { activeDetail = DetailTarget.Artist(it) },
+                                            onOpenAlbum = { activeDetail = DetailTarget.Album(it) },
+                                            onOpenPlaylist = { activeDetail = DetailTarget.Playlist(it) },
+                                            userPreferences = container.userPreferences,
+                                        )
+                                        MainTab.LIBRARY -> LibraryScreen(
+                                            musicRepository = container.musicRepository,
+                                            currentTrackId = currentTrackId,
+                                            onPlayTrack = { track, queue -> container.playbackController.playTrack(track, queue) },
+                                            isGuest = isGuest,
+                                            onSignInClick = { showAuth = true },
+                                            onOpenPlaylist = { activeDetail = DetailTarget.Playlist(it) },
+                                            onOpenArtist = { activeDetail = DetailTarget.Artist(it) },
+                                        )
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding(),
+                                ) {
+                                    AnimatedVisibility(
+                                        visible = !isOnline,
+                                        enter = fadeIn(tween(180)),
+                                        exit = fadeOut(tween(160)),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color(0xFF451A03))
+                                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = "آفلاین — در حال استفاده از فایل‌های ذخیره‌شده",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFFCD34D),
+                                            )
+                                        }
+                                    }
+
+                                    AnimatedVisibility(
+                                        visible = hasTrack,
+                                        enter = slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180)),
+                                        exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(150)),
+                                    ) {
+                                        val miniState by container.playbackController.state.collectAsState()
+                                        MiniPlayerBar(
+                                            state = miniState,
+                                            onTogglePlay = { container.playbackController.togglePlayPause() },
+                                            onNext = { container.playbackController.skipNext() },
+                                            onPrevious = { container.playbackController.skipPrevious() },
+                                            onExpand = { showPlayer = true },
+                                            onToggleLike = if (!isGuest) {
+                                                {
+                                                    miniState.currentTrack?.let { t ->
+                                                        appScope.launch { container.musicRepository.toggleLikeTrack(t) }
+                                                    }
+                                                }
+                                            } else null,
+                                        )
+                                    }
+
+                                    NavigationBar(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        tonalElevation = 0.dp,
+                                    ) {
+                                        val itemColors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        )
+                                        NavigationBarItem(
+                                            selected = activeTab == MainTab.HOME && activeDetail == null,
+                                            onClick = { activeDetail = null; activeTab = MainTab.HOME },
+                                            icon = { Icon(Icons.Rounded.Home, contentDescription = "خانه") },
+                                            colors = itemColors,
+                                            alwaysShowLabel = false,
+                                        )
+                                        NavigationBarItem(
+                                            selected = activeTab == MainTab.SEARCH && activeDetail == null,
+                                            onClick = { activeDetail = null; activeTab = MainTab.SEARCH },
+                                            icon = { Icon(Icons.Rounded.Search, contentDescription = "جستجو") },
+                                            colors = itemColors,
+                                            alwaysShowLabel = false,
+                                        )
+                                        NavigationBarItem(
+                                            selected = activeTab == MainTab.LIBRARY && activeDetail == null,
+                                            onClick = { activeDetail = null; activeTab = MainTab.LIBRARY },
+                                            icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = "کتابخانه") },
+                                            colors = itemColors,
+                                            alwaysShowLabel = false,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = showPlayer && hasTrack,
+                            enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 } + fadeIn(tween(200)),
+                            exit = slideOutVertically(tween(210, easing = FastOutSlowInEasing)) { it / 2 } + fadeOut(tween(160)),
+                        ) {
+                            val fullState by container.playbackController.state.collectAsState()
+                            FullscreenPlayerScreen(
+                                state = fullState,
+                                controller = container.playbackController,
+                                musicRepository = container.musicRepository,
+                                onDismiss = { showPlayer = false },
+                                isGuest = isGuest,
+                                deviceSyncManager = container.deviceSyncManager,
+                                onOpenArtist = { id -> activeDetail = DetailTarget.Artist(id) },
+                                onOpenAlbum = { id -> activeDetail = DetailTarget.Album(id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

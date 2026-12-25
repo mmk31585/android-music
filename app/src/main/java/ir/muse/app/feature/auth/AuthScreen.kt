@@ -1,0 +1,517 @@
+package ir.muse.app.feature.auth
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ir.muse.app.core.designsystem.BorderDefault
+import ir.muse.app.core.designsystem.BorderSubtle
+import ir.muse.app.core.designsystem.CanvasObsidian
+import ir.muse.app.core.designsystem.DangerCoral
+import ir.muse.app.core.designsystem.MuseBrandMark
+import ir.muse.app.core.designsystem.OnTurquoise
+import ir.muse.app.core.designsystem.SaffronAmber
+import ir.muse.app.core.designsystem.Surface1
+import ir.muse.app.core.designsystem.Surface2
+import ir.muse.app.core.designsystem.TextPrimary
+import ir.muse.app.core.designsystem.TextSecondary
+import ir.muse.app.core.designsystem.TextTertiary
+import ir.muse.app.core.designsystem.Turquoise
+import ir.muse.app.core.designsystem.TurquoiseSubtle
+import ir.muse.app.data.auth.AuthRepository
+import ir.muse.app.domain.model.PRESET_AVATARS
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class AuthStep { PHONE, OTP, PROFILE }
+
+@Composable
+fun AuthScreen(
+    authRepository: AuthRepository,
+    onAuthenticated: () -> Unit,
+    onContinueAsGuest: (() -> Unit)? = null,
+) {
+    val scope = rememberCoroutineScope()
+    var step by remember { mutableStateOf(AuthStep.PHONE) }
+    var phone by remember { mutableStateOf("") }
+    var requestId by remember { mutableStateOf("") }
+    var otpCode by remember { mutableStateOf("") }
+    var resendCountdown by remember { mutableIntStateOf(0) }
+    var completionToken by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var selectedAvatarUrl by remember { mutableStateOf(PRESET_AVATARS.first().serverUrl) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(resendCountdown) {
+        if (resendCountdown > 0) {
+            delay(1000L)
+            resendCountdown--
+        }
+    }
+
+    fun submitOtp() {
+        if (otpCode.length != 6 || loading) return
+        error = null
+        loading = true
+        scope.launch {
+            authRepository.verifyOtp(requestId, otpCode)
+                .onSuccess { res ->
+                    if (res.requiresCompletion && !res.completionToken.isNullOrBlank()) {
+                        completionToken = res.completionToken
+                        step = AuthStep.PROFILE
+                    } else {
+                        onAuthenticated()
+                    }
+                }
+                .onFailure { error = it.message ?: "کد تأیید نامعتبر است." }
+            loading = false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CanvasObsidian)
+            .statusBarsPadding(),
+    ) {
+        // Tehran After Dark dual ambient glow orbs
+        Box(
+            modifier = Modifier
+                .size(280.dp)
+                .offset(x = 90.dp, y = (-70).dp)
+                .align(Alignment.TopEnd)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(Turquoise.copy(alpha = 0.16f), Color.Transparent),
+                    ),
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .size(240.dp)
+                .offset(x = (-70).dp, y = 70.dp)
+                .align(Alignment.BottomStart)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(SaffronAmber.copy(alpha = 0.08f), Color.Transparent),
+                    ),
+                ),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            // Crisp vector MUSE logo + tracked wordmark
+            MuseBrandMark(size = 64.dp, cornerRadius = 20.dp)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "MUSE",
+                style = MaterialTheme.typography.titleLarge,
+                color = TextPrimary,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 5.sp,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "صدایِ لحظه‌هایِ تو",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextTertiary,
+            )
+
+            Spacer(Modifier.height(30.dp))
+
+            // Glass card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Surface1.copy(alpha = 0.94f))
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(28.dp))
+                    .padding(22.dp),
+            ) {
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = {
+                        (fadeIn() + slideInHorizontally { it / 4 }) togetherWith
+                            (fadeOut() + slideOutHorizontally { -it / 4 })
+                    },
+                    label = "authStep",
+                ) { currentStep ->
+                    when (currentStep) {
+                        AuthStep.PHONE -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("ورود به میوز", style = MaterialTheme.typography.headlineSmall)
+                                Text(
+                                    "شماره موبایلت را وارد کن تا کد تأیید پیامک شود.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                )
+                            }
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = phone,
+                                    onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '+' }.take(13) },
+                                    placeholder = { Text("0912 345 6789") },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.PhoneAndroid,
+                                            contentDescription = null,
+                                            tint = Turquoise,
+                                        )
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = museTextFieldColors(),
+                                )
+                            }
+                            if (error != null) {
+                                Text(error!!, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Button(
+                                onClick = {
+                                    error = null
+                                    loading = true
+                                    scope.launch {
+                                        authRepository.requestOtp(phone)
+                                            .onSuccess { res ->
+                                                requestId = res.requestId
+                                                otpCode = ""
+                                                resendCountdown = res.resendAfter.toInt().coerceIn(30, 120)
+                                                step = AuthStep.OTP
+                                            }
+                                            .onFailure { error = it.message ?: "ارسال کد تأیید ناموفق بود." }
+                                        loading = false
+                                    }
+                                },
+                                enabled = phone.length >= 10 && !loading,
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Turquoise,
+                                    contentColor = OnTurquoise,
+                                    disabledContainerColor = Turquoise.copy(alpha = 0.25f),
+                                    disabledContentColor = TextTertiary,
+                                ),
+                            ) {
+                                if (loading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = OnTurquoise, strokeWidth = 2.dp)
+                                } else {
+                                    Text("دریافت کد تأیید", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            if (onContinueAsGuest != null) {
+                                TextButton(
+                                    onClick = onContinueAsGuest,
+                                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                                ) {
+                                    Text(
+                                        text = "ادامه به عنوان مهمان",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextSecondary,
+                                    )
+                                }
+                            }
+                        }
+
+                        AuthStep.OTP -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("کد تأیید", style = MaterialTheme.typography.headlineSmall)
+                                Text(
+                                    "کد ۶ رقمی ارسال‌شده به $phone را وارد کن.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                )
+                            }
+
+                            // 6 individual LTR OTP digit boxes
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                BasicTextField(
+                                    value = otpCode,
+                                    onValueChange = { raw ->
+                                        val digits = raw.filter(Char::isDigit).take(6)
+                                        otpCode = digits
+                                        if (digits.length == 6) submitOtp()
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    cursorBrush = SolidColor(Turquoise),
+                                    decorationBox = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                        ) {
+                                            repeat(6) { index ->
+                                                val char = otpCode.getOrNull(index)?.toString() ?: ""
+                                                val isFocused = otpCode.length == index
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .height(54.dp)
+                                                        .clip(RoundedCornerShape(14.dp))
+                                                        .background(Surface2)
+                                                        .border(
+                                                            width = if (isFocused || char.isNotEmpty()) 1.5.dp else 1.dp,
+                                                            color = when {
+                                                                isFocused -> Turquoise
+                                                                char.isNotEmpty() -> Turquoise.copy(alpha = 0.55f)
+                                                                else -> BorderDefault
+                                                            },
+                                                            shape = RoundedCornerShape(14.dp),
+                                                        ),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = char,
+                                                        style = MaterialTheme.typography.titleLarge,
+                                                        color = TextPrimary,
+                                                        textAlign = TextAlign.Center,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+
+                            if (error != null) {
+                                Text(error!!, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Button(
+                                onClick = { submitOtp() },
+                                enabled = otpCode.length == 6 && !loading,
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Turquoise,
+                                    contentColor = OnTurquoise,
+                                    disabledContainerColor = Turquoise.copy(alpha = 0.25f),
+                                    disabledContentColor = TextTertiary,
+                                ),
+                            ) {
+                                if (loading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = OnTurquoise, strokeWidth = 2.dp)
+                                } else {
+                                    Text("تأیید و ورود", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                TextButton(onClick = { step = AuthStep.PHONE; error = null }) {
+                                    Text("تغییر شماره", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(
+                                    enabled = resendCountdown == 0,
+                                    onClick = {
+                                        scope.launch {
+                                            authRepository.resendOtp(requestId).onSuccess { res ->
+                                                resendCountdown = res.resendAfter.toInt().coerceIn(30, 120)
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = if (resendCountdown > 0) "ارسال مجدد ($resendCountdown)" else "ارسال مجدد",
+                                        color = if (resendCountdown > 0) TextTertiary else Turquoise,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
+                        }
+
+                        AuthStep.PROFILE -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Text("ساخت پروفایل", style = MaterialTheme.typography.headlineSmall)
+                            NamedAvatarPicker(
+                                selectedUrl = selectedAvatarUrl,
+                                onSelect = { selectedAvatarUrl = it },
+                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                OutlinedTextField(
+                                    value = username,
+                                    onValueChange = { username = it.take(30) },
+                                    placeholder = { Text("your_name") },
+                                    prefix = { Text("@", color = TextTertiary) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = museTextFieldColors(),
+                                )
+                            }
+                            if (error != null) {
+                                Text(error!!, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Button(
+                                onClick = {
+                                    error = null
+                                    loading = true
+                                    scope.launch {
+                                        authRepository.completeProfile(completionToken, username, selectedAvatarUrl)
+                                            .onSuccess { onAuthenticated() }
+                                            .onFailure { error = it.message ?: "ثبت پروفایل ناموفق بود." }
+                                        loading = false
+                                    }
+                                },
+                                enabled = username.trim().length >= 3 && !loading,
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Turquoise, contentColor = OnTurquoise),
+                            ) {
+                                if (loading) {
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = OnTurquoise, strokeWidth = 2.dp)
+                                } else {
+                                    Text("شروع شنیدن", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NamedAvatarPicker(
+    selectedUrl: String?,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("آواتار خودت را انتخاب کن", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            PRESET_AVATARS.forEach { avatar ->
+                val isSelected = selectedUrl == avatar.serverUrl
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isSelected) TurquoiseSubtle else Color.Transparent)
+                        .clickable { onSelect(avatar.serverUrl) }
+                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box {
+                        Image(
+                            painter = painterResource(id = avatar.drawableRes),
+                            contentDescription = avatar.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) Color(avatar.accentHex) else BorderDefault,
+                                    shape = CircleShape,
+                                ),
+                        )
+                        if (isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(Turquoise),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = OnTurquoise, modifier = Modifier.size(12.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = avatar.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) TextPrimary else TextSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun museTextFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Turquoise,
+    unfocusedBorderColor = BorderDefault,
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary,
+    focusedContainerColor = Surface2,
+    unfocusedContainerColor = Surface2,
+    focusedLabelColor = Turquoise,
+    unfocusedLabelColor = TextTertiary,
+    cursorColor = Turquoise,
+)
