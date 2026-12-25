@@ -123,9 +123,11 @@ fun MiniPlayerBar(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
     onPrevious: () -> Unit = {},
+    isLiked: Boolean? = null,
     onToggleLike: (() -> Unit)? = null,
 ) {
     val track = state.currentTrack ?: return
+    val resolvedLiked = isLiked ?: track.isLiked
     val colorScheme = MaterialTheme.colorScheme
     val accent = rememberTrackAccentColor(track.coverUrl, MaterialTheme.colorScheme.primary)
     val onAccent = contrastOnColor(accent)
@@ -201,9 +203,9 @@ fun MiniPlayerBar(
                     if (onToggleLike != null) {
                         IconButton(onClick = onToggleLike, modifier = Modifier.size(44.dp)) {
                             Icon(
-                                imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = if (track.isLiked) "حذف لایک" else "لایک",
-                                tint = if (track.isLiked) accent else colorScheme.onSurfaceVariant,
+                                imageVector = if (resolvedLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (resolvedLiked) "حذف لایک" else "لایک",
+                                tint = if (resolvedLiked) accent else colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
                             )
                         }

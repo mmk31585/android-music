@@ -374,8 +374,11 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                         exit = slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(150)),
                                     ) {
                                         val miniState by container.playbackController.state.collectAsState()
+                                        val likedIds by container.musicRepository.likedTrackIds.collectAsState()
+                                        val miniLiked = miniState.currentTrack?.id?.let { likedIds.contains(it) } ?: false
                                         MiniPlayerBar(
                                             state = miniState,
+                                            isLiked = miniLiked,
                                             onTogglePlay = { container.playbackController.togglePlayPause() },
                                             onNext = { container.playbackController.skipNext() },
                                             onPrevious = { container.playbackController.skipPrevious() },
@@ -383,7 +386,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             onToggleLike = if (!isGuest) {
                                                 {
                                                     miniState.currentTrack?.let { t ->
-                                                        appScope.launch { container.musicRepository.toggleLikeTrack(t) }
+                                                        appScope.launch { container.musicRepository.toggleLikeTrack(t.copy(isLiked = miniLiked)) }
                                                     }
                                                 }
                                             } else null,
