@@ -69,4 +69,92 @@ class MusicRepositoryTest {
 
         assertEquals("https://example.com/api/v1/player/tracks/t9/stream", track.streamUrl)
     }
+
+    @Test
+    fun `getLikedTracks and toggleLikeTrack keep likedTrackIds in sync`() = runTest {
+        val api = mockk<MusicApi>()
+        coEvery { api.getLikedTracks() } returns ApiEnvelope(
+            success = true,
+            data = listOf(TrackDto(id = "t1", title = "Song 1")),
+        )
+        coEvery { api.unlikeTrack("t1") } returns ApiEnvelope(success = true, data = Unit)
+        coEvery { api.likeTrack(LikeTrackBody("t2")) } returns ApiEnvelope(success = true, data = Unit)
+        val repo = MusicRepository(api = api, apiBaseUrl = "https://example.com/api/v1/")
+
+        val liked = repo.getLikedTracks().getOrThrow()
+        assertEquals(setOf("t1"), repo.likedTrackIds.value)
+        assertTrue(repo.isTrackLiked("t1"))
+
+        val afterUnlike = repo.toggleLikeTrack(liked.first()).getOrThrow()
+        assertEquals(false, afterUnlike)
+        assertEquals(emptySet<String>(), repo.likedTrackIds.value)
+
+        val afterLike = repo.toggleLikeTrack(
+            ir.muse.app.domain.model.Track(id = "t2", title = "Song 2"),
+        ).getOrThrow()
+        assertEquals(true, afterLike)
+        assertEquals(setOf("t2"), repo.likedTrackIds.value)
+    }
+
+    @Test
+    fun `getTracksByGenre and getRecentlyPlayed map paged items`() = runTest {
+        val api = mockk<MusicApi>()
+        coEvery { api.getTracksByGenre("pop", 20) } returns ApiEnvelope(
+            success = true,
+            data = PagedTracksDto(items = listOf(TrackDto(id = "g1", title = "Pop Track"))),
+        )
+        coEvery { api.getRecentlyPlayed(30) } returns ApiEnvelope(
+            success = true,
+            data = PagedTracksDto(items = listOf(TrackDto(id = "r1", title = "Recent Track"))),
+        )
+        val repo = MusicRepository(api = api, apiBaseUrl = "https://example.com/api/v1/")
+
+        val genre = repo.getTracksByGenre("pop").getOrThrow()
+        val recent = repo.getRecentlyPlayed().getOrThrow()
+
+        assertEquals(listOf("g1"), genre.map { it.id })
+        assertEquals(listOf("r1"), recent.map { it.id })
+    }
+
+    @Test
+    fun `getArtistDetail and getAlbumDetail consume raw catalog JSON responses`() = runTest {
+        val api = mockk<MusicApi>()
+        coEvery { api.getArtist("ar1") } returns ArtistDto(id = "ar1", name = "Artist One")
+        coEvery { api.getArtistTopTracks("ar1") } returns listOf(TrackDto(id = "t1", title = "Top Song"))
+        coEvery { api.getAlbum("al1") } returns AlbumDto(id = "al1", title = "Album One")
+        coEvery { api.getAlbumTracks("al1") } returns listOf(TrackDto(id = "t2", title = "Track Two"))
+        val repo = MusicRepository(api = api, apiBaseUrl = "https://example.com/api/v1/")
+
+        val (artist, topTracks) = repo.getArtistDetail("ar1").getOrThrow()
+        val (album, albumTracks) = repo.getAlbumDetail("al1").getOrThrow()
+
+        assertEquals("Artist One", artist.name)
+        assertEquals(listOf("t1"), topTracks.map { it.id })
+        assertEquals("Album One", album.title)
+        assertEquals(listOf("t2"), albumTracks.map { it.id })
+    }
+
+    @Test
+    fun `resolvePlaybackTrack formats multiple primary and featured artists`() = runTest {
+        val api = mockk<MusicApi>()
+        coEvery { api.getPlaybackTrack("m1") } returns ApiEnvelope(
+            success = true,
+            data = TrackDto(
+                id = "m1",
+                title = "Collab",
+                artistNameSnake = "Artist A",
+                artists = listOf(
+                    TrackArtistDto(artistIdSnake = "a2", name = "Artist B", role = "primary", position = 1),
+                    TrackArtistDto(artistIdSnake = "a1", name = "Artist A", role = "primary", position = 0),
+                    TrackArtistDto(artistIdSnake = "a3", name = "Artist C", role = "featured", position = 2),
+                ),
+            ),
+        )
+        val repo = MusicRepository(api = api, apiBaseUrl = "https://example.com/api/v1/")
+
+        val track = repo.resolvePlaybackTrack("m1").getOrThrow()
+
+        assertEquals("a1", track.artistId)
+        assertEquals("Artist A, Artist B feat. Artist C", track.artistName)
+    }
 }

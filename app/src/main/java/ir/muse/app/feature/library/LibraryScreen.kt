@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -42,29 +43,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ir.muse.app.core.designsystem.BorderSubtle
-import ir.muse.app.core.designsystem.CanvasObsidian
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackRow
-import ir.muse.app.core.designsystem.OnTurquoise
-import ir.muse.app.core.designsystem.Surface1
-import ir.muse.app.core.designsystem.Surface2
-import ir.muse.app.core.designsystem.SurfaceDialog
-import ir.muse.app.core.designsystem.TextPrimary
-import ir.muse.app.core.designsystem.TextSecondary
-import ir.muse.app.core.designsystem.TextTertiary
-import ir.muse.app.core.designsystem.Turquoise
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.Artist
 import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.Track
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private enum class LibraryTab(val label: String) {
-    LIKED("آهنگ‌های لایک‌شده"),
+    LIKED("لایک‌شده‌ها"),
+    RECENT("اخیراً"),
     PLAYLISTS("پلی‌لیست‌ها"),
     ARTISTS("هنرمندان"),
 }
@@ -80,8 +74,10 @@ fun LibraryScreen(
     onOpenArtist: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
     var activeTab by remember { mutableStateOf(LibraryTab.LIKED) }
     var likedTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var recentTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
     var loading by remember { mutableStateOf(!isGuest) }
@@ -94,6 +90,7 @@ fun LibraryScreen(
     LaunchedEffect(isGuest, reloadKey) {
         if (isGuest) {
             likedTracks = emptyList()
+            recentTracks = emptyList()
             playlists = emptyList()
             artists = emptyList()
             error = null
@@ -102,13 +99,22 @@ fun LibraryScreen(
         }
         loading = true
         error = null
-        val likesRes = musicRepository.getLikedTracks()
-        val plRes = musicRepository.getMyPlaylists()
-        val arRes = musicRepository.getFollowedArtists()
-        likesRes.onSuccess { likedTracks = it }
-        plRes.onSuccess { playlists = it }
-        arRes.onSuccess { artists = it }
-        if (likesRes.isFailure && plRes.isFailure && arRes.isFailure) {
+        val (likesRes, recentRes, plRes, arRes) = coroutineScope {
+            val likesDeferred = async { musicRepository.getLikedTracks() }
+            val recentDeferred = async { musicRepository.getRecentlyPlayed() }
+            val plDeferred = async { musicRepository.getMyPlaylists() }
+            val arDeferred = async { musicRepository.getFollowedArtists() }
+            listOf(likesDeferred.await(), recentDeferred.await(), plDeferred.await(), arDeferred.await())
+        }
+        @Suppress("UNCHECKED_CAST")
+        (likesRes as Result<List<Track>>).onSuccess { likedTracks = it }
+        @Suppress("UNCHECKED_CAST")
+        (recentRes as Result<List<Track>>).onSuccess { recentTracks = it }
+        @Suppress("UNCHECKED_CAST")
+        (plRes as Result<List<Playlist>>).onSuccess { playlists = it }
+        @Suppress("UNCHECKED_CAST")
+        (arRes as Result<List<Artist>>).onSuccess { artists = it }
+        if (likesRes.isFailure && recentRes.isFailure && plRes.isFailure && arRes.isFailure) {
             error = likesRes.exceptionOrNull()?.message ?: "خطا در دریافت کتابخانه"
         }
         loading = false
@@ -117,8 +123,8 @@ fun LibraryScreen(
     if (showCreateDialog) {
         AlertDialog(
             onDismissRequest = { if (!creating) showCreateDialog = false },
-            containerColor = SurfaceDialog,
-            title = { Text("پلی‌لیست جدید", color = TextPrimary) },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("پلی‌لیست جدید", color = colorScheme.onSurface) },
             text = {
                 OutlinedTextField(
                     value = newPlaylistName,
@@ -145,14 +151,14 @@ fun LibraryScreen(
                         }
                     },
                     enabled = newPlaylistName.isNotBlank() && !creating,
-                    colors = ButtonDefaults.buttonColors(containerColor = Turquoise, contentColor = OnTurquoise),
+                    colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary, contentColor = colorScheme.onPrimary),
                 ) {
                     Text(if (creating) "در حال ساخت..." else "ساختن")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) {
-                    Text("انصراف", color = TextSecondary)
+                    Text("انصراف", color = colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -161,7 +167,7 @@ fun LibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(CanvasObsidian)
+            .background(colorScheme.background)
             .padding(top = 12.dp),
     ) {
         Row(
@@ -174,7 +180,7 @@ fun LibraryScreen(
             Text(
                 text = "کتابخانه من",
                 style = MaterialTheme.typography.headlineSmall,
-                color = TextPrimary,
+                color = colorScheme.onBackground,
                 fontWeight = FontWeight.ExtraBold,
             )
             if (!isGuest) {
@@ -183,9 +189,9 @@ fun LibraryScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                        .background(colorScheme.surfaceContainerHigh),
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "ساخت پلی‌لیست", tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.Add, contentDescription = "ساخت پلی‌لیست", tint = colorScheme.primary)
                 }
             }
         }
@@ -196,24 +202,24 @@ fun LibraryScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 24.dp)
                     .clip(MaterialTheme.shapes.extraLarge)
-                    .background(Surface1)
-                    .border(1.dp, BorderSubtle, MaterialTheme.shapes.extraLarge)
+                    .background(colorScheme.surfaceContainer)
+                    .border(1.dp, colorScheme.outlineVariant, MaterialTheme.shapes.extraLarge)
                     .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("کتابخانه شخصی تو", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                Text("کتابخانه شخصی تو", style = MaterialTheme.typography.titleLarge, color = colorScheme.onSurface)
                 Text(
                     "در حالت مهمان می‌توانی آزادانه موسیقی گوش کنی. برای ذخیره لایک‌ها و ساخت پلی‌لیست وارد حساب شو.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(4.dp))
                 if (onSignInClick != null) {
                     Button(
                         onClick = onSignInClick,
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Turquoise, contentColor = OnTurquoise),
+                        colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary, contentColor = colorScheme.onPrimary),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
                         Text("ورود / ثبت‌نام", style = MaterialTheme.typography.labelLarge)
@@ -221,32 +227,40 @@ fun LibraryScreen(
                 }
             }
         } else {
-            // Pill Tabs
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            // Horizontally scrollable pill tabs
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                LibraryTab.entries.forEach { tab ->
+                items(LibraryTab.entries) { tab ->
                     val selected = tab == activeTab
                     val count = when (tab) {
                         LibraryTab.LIKED -> likedTracks.size
+                        LibraryTab.RECENT -> recentTracks.size
                         LibraryTab.PLAYLISTS -> playlists.size
                         LibraryTab.ARTISTS -> artists.size
                     }
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .background(if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh)
                             .clickable { activeTab = tab }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(tab.label, style = MaterialTheme.typography.labelLarge, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                        )
                         if (count > 0) {
-                            Text(count.toString(), style = MaterialTheme.typography.labelSmall, color = if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else TextTertiary)
+                            Text(
+                                count.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) colorScheme.onPrimary.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            )
                         }
                     }
                 }
@@ -272,6 +286,13 @@ fun LibraryScreen(
                     MuseEmptyState(
                         title = "آهنگ لایک‌شده‌ای نداری",
                         subtitle = "آهنگ‌های مورد علاقه‌ات را لایک کن تا اینجا نمایش داده شوند",
+                    )
+                }
+
+                activeTab == LibraryTab.RECENT && recentTracks.isEmpty() -> {
+                    MuseEmptyState(
+                        title = "هنوز آهنگی پخش نکرده‌ای",
+                        subtitle = "آهنگ‌هایی که اخیراً گوش دادی اینجا نمایش داده می‌شوند",
                     )
                 }
 
@@ -310,8 +331,8 @@ fun LibraryScreen(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(artist.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${artist.followersCount} دنبال‌کننده", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+                                    Text(artist.name, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${artist.followersCount} دنبال‌کننده", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -328,6 +349,22 @@ fun LibraryScreen(
                                 track = track,
                                 isActive = track.id == currentTrackId,
                                 onClick = { onPlayTrack(track, likedTracks) },
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                            )
+                        }
+                    }
+                }
+
+                activeTab == LibraryTab.RECENT -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(recentTracks, key = { it.id }) { track ->
+                            MuseTrackRow(
+                                track = track,
+                                isActive = track.id == currentTrackId,
+                                onClick = { onPlayTrack(track, recentTracks) },
                                 modifier = Modifier.padding(horizontal = 10.dp),
                             )
                         }
@@ -355,8 +392,8 @@ fun LibraryScreen(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(pl.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+                                    Text(pl.name, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

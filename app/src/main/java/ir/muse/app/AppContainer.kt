@@ -54,6 +54,13 @@ class AppContainer(context: Context) {
         SimpleCache(cacheDir, evictor, StandaloneDatabaseProvider(appContext))
     }
 
+    fun clearAudioCache() {
+        runCatching {
+            val keys = audioCache.keys.toList()
+            keys.forEach { key -> audioCache.removeResource(key) }
+        }
+    }
+
     // 20 MB HTTP disk cache for GET catalog / lyrics / playlist metadata
     val httpCache: Cache = Cache(
         directory = File(appContext.cacheDir, "muse_http_cache"),

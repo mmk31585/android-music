@@ -623,7 +623,7 @@ fun FullscreenPlayerScreen(
         val liveIndex = remember(currentLyrics, state.positionMs) {
             val l = currentLyrics ?: return@remember -1
             if (l.lines.isEmpty()) return@remember -1
-            if (l.isSynced) LrcParser.activeLineIndex(l.lines, state.positionMs) else 0
+            if (l.isSynced) LrcParser.activeLineIndex(l.lines, state.positionMs) else -1
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -898,6 +898,7 @@ fun FullscreenPlayerScreen(
         // Fixed-height live line-by-line lyric strip strictly between cover and controls
         if (activeTab == PlayerTab.ARTWORK) {
             val hasLine = currentLyrics != null &&
+                currentLyrics.isSynced &&
                 currentLyrics.lines.isNotEmpty() &&
                 liveIndex in currentLyrics.lines.indices
             Box(
@@ -1029,7 +1030,22 @@ fun FullscreenPlayerScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(track.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val titleFontSize = when {
+                    track.title.length > 36 -> 15.sp
+                    track.title.length > 22 -> 18.sp
+                    else -> 22.sp
+                }
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = titleFontSize,
+                        lineHeight = titleFontSize * 1.25f,
+                        textDirection = TextDirection.Content,
+                    ),
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = track.artistName,
                     style = MaterialTheme.typography.bodyMedium,

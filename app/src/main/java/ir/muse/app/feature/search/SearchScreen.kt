@@ -57,21 +57,12 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.muse.app.core.datastore.UserPreferencesStore
-import ir.muse.app.core.designsystem.BorderDefault
-import ir.muse.app.core.designsystem.BorderSubtle
-import ir.muse.app.core.designsystem.CanvasObsidian
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackRow
-import ir.muse.app.core.designsystem.OnTurquoise
-import ir.muse.app.core.designsystem.Surface2
-import ir.muse.app.core.designsystem.TextPrimary
-import ir.muse.app.core.designsystem.TextSecondary
-import ir.muse.app.core.designsystem.TextTertiary
-import ir.muse.app.core.designsystem.Turquoise
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.SearchResults
 import ir.muse.app.domain.model.Track
@@ -81,19 +72,20 @@ import kotlinx.coroutines.launch
 private data class BrowseCategory(
     val title: String,
     val query: String,
+    val genreSlug: String,
     val bgColor: Color,
     val icon: ImageVector,
 )
 
 private val browseCategories = listOf(
-    BrowseCategory("پاپ فارسی", "پاپ", Color(0xFF0F766E), Icons.Rounded.MusicNote),
-    BrowseCategory("سنتی و اصیل", "سنتی", Color(0xFFB45309), Icons.Rounded.AutoAwesome),
-    BrowseCategory("رپ و هیپ‌هاپ", "رپ", Color(0xFF6D28D9), Icons.Rounded.GraphicEq),
-    BrowseCategory("بی‌کلام", "بی‌کلام", Color(0xFF0369A1), Icons.Rounded.Piano),
-    BrowseCategory("راک و آلترناتیو", "راک", Color(0xFFBE123C), Icons.Rounded.Headphones),
-    BrowseCategory("الکترونیک", "الکترونیک", Color(0xFF1D4ED8), Icons.Rounded.GraphicEq),
-    BrowseCategory("آرام و شبانه", "آرام", Color(0xFF334155), Icons.Rounded.Nightlight),
-    BrowseCategory("کلاسیک و جاز", "جاز", Color(0xFF4338CA), Icons.Rounded.Album),
+    BrowseCategory("پاپ فارسی", "پاپ", "pop", Color(0xFF0F766E), Icons.Rounded.MusicNote),
+    BrowseCategory("سنتی و اصیل", "سنتی", "traditional", Color(0xFFB45309), Icons.Rounded.AutoAwesome),
+    BrowseCategory("رپ و هیپ‌هاپ", "رپ", "hip-hop", Color(0xFF6D28D9), Icons.Rounded.GraphicEq),
+    BrowseCategory("بی‌کلام", "بی‌کلام", "instrumental", Color(0xFF0369A1), Icons.Rounded.Piano),
+    BrowseCategory("راک و آلترناتیو", "راک", "rock", Color(0xFFBE123C), Icons.Rounded.Headphones),
+    BrowseCategory("الکترونیک", "الکترونیک", "electronic", Color(0xFF1D4ED8), Icons.Rounded.GraphicEq),
+    BrowseCategory("آرام و شبانه", "آرام", "ambient", Color(0xFF334155), Icons.Rounded.Nightlight),
+    BrowseCategory("کلاسیک و جاز", "جاز", "jazz", Color(0xFF4338CA), Icons.Rounded.Album),
 )
 
 private enum class SearchTab(val label: String) {
@@ -127,6 +119,31 @@ fun SearchScreen(
     var activeTab by remember { mutableStateOf(SearchTab.ALL) }
     var retryKey by remember { mutableIntStateOf(0) }
     var suggestedTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var selectedGenreTitle by remember { mutableStateOf<String?>(null) }
+    var selectedGenreSlug by remember { mutableStateOf<String?>(null) }
+    var genreTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var loadingGenre by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedGenreSlug) {
+        val slug = selectedGenreSlug ?: run {
+            genreTracks = emptyList()
+            loadingGenre = false
+            return@LaunchedEffect
+        }
+        loadingGenre = true
+        val res = musicRepository.getTracksByGenre(slug)
+        val tracks = res.getOrDefault(emptyList())
+        if (tracks.isNotEmpty()) {
+            genreTracks = tracks
+            loadingGenre = false
+        } else {
+            loadingGenre = false
+            val cat = browseCategories.firstOrNull { it.genreSlug == slug }
+            selectedGenreSlug = null
+            selectedGenreTitle = null
+            if (cat != null) query = cat.query
+        }
+    }
 
     LaunchedEffect(Unit) {
         musicRepository.getHomeFeed().onSuccess { feed ->
@@ -162,17 +179,18 @@ fun SearchScreen(
     }
 
     val totalCount = results.tracks.size + results.artists.size + results.albums.size + results.playlists.size
+    val colorScheme = MaterialTheme.colorScheme
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(CanvasObsidian)
+            .background(colorScheme.background)
             .padding(top = 12.dp),
     ) {
         Text(
             text = "جستجو و مرور",
             style = MaterialTheme.typography.headlineSmall,
-            color = TextPrimary,
+            color = colorScheme.onBackground,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
@@ -181,11 +199,11 @@ fun SearchScreen(
             onValueChange = { query = it },
             placeholder = { Text("آهنگ، هنرمند، آلبوم یا پلی‌لیست...") },
             textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = TextTertiary) },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colorScheme.onSurfaceVariant) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "پاک کردن", tint = TextTertiary)
+                        Icon(Icons.Rounded.Close, contentDescription = "پاک کردن", tint = colorScheme.onSurfaceVariant)
                     }
                 }
             },
@@ -195,20 +213,20 @@ fun SearchScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Turquoise,
-                unfocusedBorderColor = BorderDefault,
-                focusedContainerColor = Surface2,
-                unfocusedContainerColor = Surface2,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
+                focusedBorderColor = colorScheme.primary,
+                unfocusedBorderColor = colorScheme.outlineVariant,
+                focusedContainerColor = colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = colorScheme.surfaceContainerHigh,
+                focusedTextColor = colorScheme.onSurface,
+                unfocusedTextColor = colorScheme.onSurface,
             ),
         )
 
         if (searching) {
             LinearProgressIndicator(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.5.dp).clip(CircleShape),
-                color = Turquoise,
-                trackColor = Surface2,
+                color = colorScheme.primary,
+                trackColor = colorScheme.surfaceContainerHigh,
             )
         }
 
@@ -244,7 +262,7 @@ fun SearchScreen(
                             Text(
                                 text = count.toString(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f) else TextTertiary,
+                                color = if (selected) colorScheme.onPrimary.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                             )
                         }
                     }
@@ -266,9 +284,9 @@ fun SearchScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("جستجوهای اخیر", style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold)
+                                    Text("جستجوهای اخیر", style = MaterialTheme.typography.titleMedium, color = colorScheme.onBackground, fontWeight = FontWeight.Bold)
                                     TextButton(onClick = { scope.launch { userPreferences?.clearRecentSearches() } }) {
-                                        Text("پاک کردن", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        Text("پاک کردن", style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
                                     }
                                 }
                                 LazyRow(
@@ -279,10 +297,10 @@ fun SearchScreen(
                                         Text(
                                             text = item,
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = TextPrimary,
+                                            color = colorScheme.onSurface,
                                             modifier = Modifier
                                                 .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                                .background(colorScheme.surfaceContainerHigh)
                                                 .clickable { query = item }
                                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                                         )
@@ -310,7 +328,10 @@ fun SearchScreen(
                                         .height(86.dp)
                                         .clip(MaterialTheme.shapes.large)
                                         .background(cat.bgColor)
-                                        .clickable { query = cat.query }
+                                        .clickable {
+                                            selectedGenreTitle = cat.title
+                                            selectedGenreSlug = cat.genreSlug
+                                        }
                                         .padding(14.dp),
                                 ) {
                                     Text(
@@ -331,6 +352,52 @@ fun SearchScreen(
                                             .align(Alignment.BottomEnd),
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    if (selectedGenreSlug != null) {
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = selectedGenreTitle.orEmpty(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                TextButton(
+                                    onClick = {
+                                        selectedGenreSlug = null
+                                        selectedGenreTitle = null
+                                    },
+                                ) {
+                                    Text("بستن", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
+                            }
+                        }
+                        if (loadingGenre) {
+                            item {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    repeat(3) {
+                                        MuseShimmerBox(Modifier.fillMaxWidth().height(58.dp), MaterialTheme.shapes.large)
+                                    }
+                                }
+                            }
+                        } else if (genreTracks.isNotEmpty()) {
+                            items(genreTracks, key = { "genre_${it.id}" }) { track ->
+                                MuseTrackRow(
+                                    track = track,
+                                    isActive = track.id == currentTrackId,
+                                    onClick = { onPlayTrack(track, genreTracks) },
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                )
                             }
                         }
                     }
@@ -470,8 +537,8 @@ fun SearchScreen(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(artist.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("هنرمند", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+                                    Text(artist.name, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("هنرمند", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -495,8 +562,8 @@ fun SearchScreen(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(album.title, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(album.artistName.ifBlank { "آلبوم" }, style = MaterialTheme.typography.bodySmall, color = TextTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(album.title, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(album.artistName.ifBlank { "آلبوم" }, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -520,8 +587,8 @@ fun SearchScreen(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(pl.name, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+                                    Text(pl.name, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

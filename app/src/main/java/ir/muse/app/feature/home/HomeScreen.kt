@@ -46,9 +46,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ir.muse.app.core.designsystem.BorderDefault
-import ir.muse.app.core.designsystem.BorderSubtle
-import ir.muse.app.core.designsystem.CanvasObsidian
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseBrandMark
 import ir.muse.app.core.designsystem.MuseEmptyState
@@ -57,15 +54,7 @@ import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackCard
 import ir.muse.app.core.designsystem.MuseTrackRow
-import ir.muse.app.core.designsystem.OnTurquoise
 import ir.muse.app.core.designsystem.SaffronAmber
-import ir.muse.app.core.designsystem.Surface1
-import ir.muse.app.core.designsystem.Surface2
-import ir.muse.app.core.designsystem.TextPrimary
-import ir.muse.app.core.designsystem.TextSecondary
-import ir.muse.app.core.designsystem.TextTertiary
-import ir.muse.app.core.designsystem.Turquoise
-import ir.muse.app.core.designsystem.TurquoiseSubtle
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.HomeFeed
 import ir.muse.app.domain.model.Track
@@ -90,6 +79,7 @@ fun HomeScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    val colorScheme = MaterialTheme.colorScheme
 
     LaunchedEffect(reloadKey) {
         loading = true
@@ -111,9 +101,9 @@ fun HomeScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Turquoise.copy(alpha = 0.06f),
-                        CanvasObsidian,
-                        CanvasObsidian,
+                        colorScheme.primary.copy(alpha = 0.06f),
+                        colorScheme.background,
+                        colorScheme.background,
                     ),
                 ),
             ),
@@ -138,13 +128,13 @@ fun HomeScreen(
                         Text(
                             text = greetingForNow(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = Turquoise,
+                            color = colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = "میوز",
                             style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimary,
+                            color = colorScheme.onBackground,
                             fontWeight = FontWeight.ExtraBold,
                         )
                     }
@@ -154,10 +144,10 @@ fun HomeScreen(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(CircleShape)
-                        .background(Surface2)
-                        .border(1.dp, BorderSubtle, CircleShape),
+                        .background(colorScheme.surfaceContainerHigh)
+                        .border(1.dp, colorScheme.outlineVariant, CircleShape),
                 ) {
-                    Icon(Icons.Rounded.Person, contentDescription = "پروفایل", tint = TextPrimary)
+                    Icon(Icons.Rounded.Person, contentDescription = "پروفایل", tint = colorScheme.onBackground)
                 }
             }
         }
@@ -328,6 +318,7 @@ private fun SpotlightHeroCard(
     track: Track,
     onPlay: () -> Unit,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -337,13 +328,13 @@ private fun SpotlightHeroCard(
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Turquoise.copy(alpha = 0.18f),
-                        Surface1,
+                        colorScheme.primary.copy(alpha = 0.18f),
+                        colorScheme.surfaceContainer,
                         SaffronAmber.copy(alpha = 0.10f),
                     ),
                 ),
             )
-            .border(1.dp, BorderDefault, RoundedCornerShape(22.dp))
+            .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(22.dp))
             .clickable(onClick = onPlay)
             .padding(16.dp),
     ) {
@@ -362,7 +353,7 @@ private fun SpotlightHeroCard(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(TurquoiseSubtle)
+                        .background(colorScheme.primary.copy(alpha = 0.15f))
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -370,20 +361,20 @@ private fun SpotlightHeroCard(
                     Icon(
                         Icons.Rounded.AutoAwesome,
                         contentDescription = null,
-                        tint = Turquoise,
+                        tint = colorScheme.primary,
                         modifier = Modifier.size(12.dp),
                     )
                     Text(
                         text = "پیشنهاد ویژه",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Turquoise,
+                        color = colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                     )
                 }
                 Text(
                     text = track.title,
                     style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary,
+                    color = colorScheme.onSurface,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -391,7 +382,7 @@ private fun SpotlightHeroCard(
                 Text(
                     text = track.artistName,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
+                    color = colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -399,15 +390,15 @@ private fun SpotlightHeroCard(
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .shadow(12.dp, CircleShape, ambientColor = Turquoise.copy(alpha = 0.45f), spotColor = Turquoise.copy(alpha = 0.45f))
+                    .shadow(12.dp, CircleShape, ambientColor = colorScheme.primary.copy(alpha = 0.45f), spotColor = colorScheme.primary.copy(alpha = 0.45f))
                     .clip(CircleShape)
-                    .background(Turquoise),
+                    .background(colorScheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Rounded.PlayArrow,
                     contentDescription = "پخش",
-                    tint = OnTurquoise,
+                    tint = colorScheme.onPrimary,
                     modifier = Modifier.size(28.dp),
                 )
             }

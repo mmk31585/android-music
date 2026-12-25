@@ -17,6 +17,15 @@ data class PagedTracksDto(
 )
 
 @Serializable
+data class TrackArtistDto(
+    @SerialName("artist_id") val artistIdSnake: String? = null,
+    val id: String? = null,
+    val name: String = "",
+    val role: String = "primary",
+    val position: Int = 0,
+)
+
+@Serializable
 data class TrackDto(
     val id: String,
     val title: String,
@@ -24,6 +33,7 @@ data class TrackDto(
     val artistId: String? = null,
     @SerialName("artist_name") val artistNameSnake: String? = null,
     val artistName: String? = null,
+    val artists: List<TrackArtistDto> = emptyList(),
     @SerialName("album_id") val albumIdSnake: String? = null,
     val albumId: String? = null,
     @SerialName("album_title") val albumTitleSnake: String? = null,
@@ -172,18 +182,18 @@ interface MusicApi {
         @Query("limit") limit: Int = 20,
     ): ApiEnvelope<SearchResponseDto>
 
-    // Catalog details
+    // Catalog details (backend catalog handlers return raw JSON, not ApiEnvelope)
     @GET("catalog/albums/{albumID}")
-    suspend fun getAlbum(@Path("albumID") albumId: String): ApiEnvelope<AlbumDto>
+    suspend fun getAlbum(@Path("albumID") albumId: String): AlbumDto
 
     @GET("catalog/albums/{albumID}/tracks")
-    suspend fun getAlbumTracks(@Path("albumID") albumId: String): ApiEnvelope<List<TrackDto>>
+    suspend fun getAlbumTracks(@Path("albumID") albumId: String): List<TrackDto>
 
     @GET("catalog/artists/{artistID}")
-    suspend fun getArtist(@Path("artistID") artistId: String): ApiEnvelope<ArtistDto>
+    suspend fun getArtist(@Path("artistID") artistId: String): ArtistDto
 
     @GET("catalog/artists/{artistID}/top-tracks")
-    suspend fun getArtistTopTracks(@Path("artistID") artistId: String): ApiEnvelope<List<TrackDto>>
+    suspend fun getArtistTopTracks(@Path("artistID") artistId: String): List<TrackDto>
 
     // Library
     @GET("library/tracks")

@@ -49,7 +49,6 @@ class MusePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val likedStates = mutableMapOf<String, Boolean>()
 
     // Automatically bring up Samsung Music-style LockScreenPlayerActivity when phone locks while playing,
     // even when Muse is in the background, using a silent full-screen intent notification (Android 10-15).
@@ -220,10 +219,7 @@ class MusePlaybackService : MediaSessionService() {
                         val item = p.currentMediaItem
                         val mediaId = item?.mediaId
                         if (!mediaId.isNullOrBlank()) {
-                            val prev = likedStates[mediaId] ?: false
-                            val next = !prev
-                            likedStates[mediaId] = next
-                            updateCustomButtons(session)
+                            val prev = app.container.musicRepository.isTrackLiked(mediaId)
                             serviceScope.launch {
                                 val track = Track(
                                     id = mediaId,
@@ -232,10 +228,7 @@ class MusePlaybackService : MediaSessionService() {
                                     isLiked = prev,
                                 )
                                 app.container.musicRepository.toggleLikeTrack(track)
-                                    .onFailure {
-                                        likedStates[mediaId] = prev
-                                        updateCustomButtons(session)
-                                    }
+                                updateCustomButtons(session)
                             }
                         }
                     }
@@ -272,6 +265,11 @@ class MusePlaybackService : MediaSessionService() {
 
         ensureLockScreenChannel()
         updateCustomButtons(session)
+        serviceScope.launch {
+            app.container.musicRepository.likedTrackIds.collect {
+                updateCustomButtons(session)
+            }
+        }
         runCatching {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -283,8 +281,9 @@ class MusePlaybackService : MediaSessionService() {
 
     @OptIn(UnstableApi::class)
     private fun buildCustomButtons(player: Player): List<CommandButton> {
+        val app = application as MuseApplication
         val currentId = player.currentMediaItem?.mediaId
-        val isLiked = currentId != null && likedStates[currentId] == true
+        val isLiked = currentId != null && app.container.musicRepository.isTrackLiked(currentId)
 
         val likeButton = CommandButton.Builder(
             if (isLiked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,

@@ -10,6 +10,9 @@ import ir.muse.app.domain.model.SearchResults
 import ir.muse.app.domain.model.Track
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
 
 class MusicRepository(
@@ -17,11 +20,40 @@ class MusicRepository(
     private val apiBaseUrl: String,
 ) {
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
+    private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
+    val likedTrackIds: StateFlow<Set<String>> = _likedTrackIds.asStateFlow()
+
+    fun isTrackLiked(trackId: String): Boolean = _likedTrackIds.value.contains(trackId)
     private fun isPresignedUrl(url: String): Boolean {
         val lower = url.lowercase()
         return lower.contains("x-amz-expires=") ||
             lower.contains("x-amz-signature=") ||
             lower.contains("x-amz-security-token=")
+    }
+
+    private fun formatArtists(artists: List<TrackArtistDto>, fallbackName: String): String {
+        val valid = artists
+            .filter { it.name.isNotBlank() }
+            .sortedBy { it.position }
+        if (valid.isEmpty()) return fallbackName
+        val primary = valid.filter {
+            it.role.isBlank() || it.role.equals("primary", ignoreCase = true) || it.role.equals("main", ignoreCase = true)
+        }.map { it.name.trim() }.distinct()
+        val featured = valid.filter {
+            it.role.equals("featured", ignoreCase = true) || it.role.equals("feat", ignoreCase = true)
+        }.map { it.name.trim() }.distinct()
+        val others = valid.filter { artist ->
+            val r = artist.role.lowercase()
+            r.isNotBlank() && r != "primary" && r != "main" && r != "featured" && r != "feat"
+        }.map { it.name.trim() }.distinct()
+        val mainNames = if (primary.isNotEmpty()) primary + others else others
+        return when {
+            mainNames.isNotEmpty() && featured.isNotEmpty() ->
+                "${mainNames.joinToString(", ")} feat. ${featured.joinToString(", ")}"
+            mainNames.isNotEmpty() -> mainNames.joinToString(", ")
+            featured.isNotEmpty() -> featured.joinToString(", ")
+            else -> fallbackName
+        }
     }
 
     private fun TrackDto.toDomain(): Track {
@@ -30,11 +62,18 @@ class MusicRepository(
             ?.takeIf { it.isNotBlank() && !isPresignedUrl(it) }
             ?.let { normalizeUrl(it) }
             ?: "${apiBaseUrl.trimEnd('/')}/player/tracks/$id/stream"
+        val fallbackArtistName = artistName ?: artistNameSnake.orEmpty()
+        val resolvedArtistId = (artistId ?: artistIdSnake)
+            ?.takeIf { it.isNotBlank() }
+            ?: artists.sortedBy { it.position }
+                .firstOrNull { !it.artistIdSnake.isNullOrBlank() || !it.id.isNullOrBlank() }
+                ?.let { it.artistIdSnake ?: it.id }
+                .orEmpty()
         return Track(
             id = id,
             title = title,
-            artistId = artistId ?: artistIdSnake.orEmpty(),
-            artistName = artistName ?: artistNameSnake.orEmpty(),
+            artistId = resolvedArtistId,
+            artistName = formatArtists(artists, fallbackArtistName),
             albumId = albumId ?: albumIdSnake.orEmpty(),
             albumTitle = albumTitle ?: albumTitleSnake,
             coverUrl = resolvedCover,
@@ -154,30 +193,43 @@ class MusicRepository(
 
     suspend fun getAlbumDetail(albumId: String): Result<Pair<Album, List<Track>>> = runCatching {
         coroutineScope {
-            val album = async { api.getAlbum(albumId).data?.toDomain() ?: error("آلبوم یافت نشد.") }
-            val tracks = async { api.getAlbumTracks(albumId).data.orEmpty().map { it.toDomain() } }
+            val album = async { api.getAlbum(albumId).toDomain() }
+            val tracks = async { api.getAlbumTracks(albumId).map { it.toDomain() } }
             album.await() to tracks.await()
         }
     }
 
     suspend fun getArtistDetail(artistId: String): Result<Pair<Artist, List<Track>>> = runCatching {
         coroutineScope {
-            val artist = async { api.getArtist(artistId).data?.toDomain() ?: error("هنرمند یافت نشد.") }
-            val tracks = async { api.getArtistTopTracks(artistId).data.orEmpty().map { it.toDomain() } }
+            val artist = async { api.getArtist(artistId).toDomain() }
+            val tracks = async { api.getArtistTopTracks(artistId).map { it.toDomain() } }
             artist.await() to tracks.await()
         }
     }
 
     suspend fun getLikedTracks(): Result<List<Track>> = runCatching {
-        api.getLikedTracks().data.orEmpty().map { it.toDomain().copy(isLiked = true) }
+        val list = api.getLikedTracks().data.orEmpty().map { it.toDomain().copy(isLiked = true) }
+        _likedTrackIds.value = list.map { it.id }.toSet()
+        list
+    }
+
+    suspend fun getRecentlyPlayed(limit: Int = 30): Result<List<Track>> = runCatching {
+        api.getRecentlyPlayed(limit).data?.items.orEmpty().map { it.toDomain() }
+    }
+
+    suspend fun getTracksByGenre(genre: String, limit: Int = 20): Result<List<Track>> = runCatching {
+        api.getTracksByGenre(genre, limit).data?.items.orEmpty().map { it.toDomain() }
     }
 
     suspend fun toggleLikeTrack(track: Track): Result<Boolean> = runCatching {
-        if (track.isLiked) {
+        val currentlyLiked = track.isLiked || _likedTrackIds.value.contains(track.id)
+        if (currentlyLiked) {
             api.unlikeTrack(track.id)
+            _likedTrackIds.value = _likedTrackIds.value - track.id
             false
         } else {
             api.likeTrack(LikeTrackBody(track.id))
+            _likedTrackIds.value = _likedTrackIds.value + track.id
             true
         }
     }

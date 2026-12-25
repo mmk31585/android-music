@@ -1,5 +1,8 @@
 package ir.muse.app.feature.profile
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,6 +74,7 @@ fun ProfileScreen(
     onBack: () -> Unit,
     onLoggedOut: () -> Unit,
     userPreferences: UserPreferencesStore? = null,
+    onClearAudioCache: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -82,10 +86,13 @@ fun ProfileScreen(
     val isRtl = userPreferences?.isRtl?.collectAsState(initial = true)?.value ?: true
     val audioQuality = userPreferences?.audioQuality?.collectAsState(initial = "auto")?.value ?: "auto"
     val accentName = userPreferences?.accentColor?.collectAsState(initial = "turquoise")?.value ?: "turquoise"
-    var cacheMb by remember {
+    var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var audioCacheMb by remember {
+        mutableStateOf(dirSizeMb(File(context.filesDir, "muse_audio_cache")))
+    }
+    var httpCacheMb by remember {
         mutableStateOf(
-            dirSizeMb(File(context.filesDir, "muse_audio_cache")) +
-                dirSizeMb(File(context.cacheDir, "muse_http_cache")) +
+            dirSizeMb(File(context.cacheDir, "muse_http_cache")) +
                 dirSizeMb(File(context.cacheDir, "muse_image_cache")),
         )
     }
@@ -241,10 +248,64 @@ fun ProfileScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Text("حافظه موقت (کش)", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("پخش‌کننده تمام‌صفحه قفل صفحه", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
                 Text(
-                    String.format("%.1f مگابایت", cacheMb),
+                    if (overlayEnabled) "فعال (نمایش روی صفحه قفل)" else "برای نمایش خودکار روی صفحه قفل مجوز لازم است",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}"),
+                    )
+                    runCatching { context.startActivity(intent) }
+                    overlayEnabled = Settings.canDrawOverlays(context)
+                },
+                shape = CircleShape,
+            ) {
+                Text(if (overlayEnabled) "تنظیمات" else "فعال‌سازی")
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("حافظه موقت صدا (آفلاین)", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+                Text(
+                    String.format("%.1f مگابایت", audioCacheMb),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
+            if (onClearAudioCache != null) {
+                OutlinedButton(
+                    onClick = {
+                        onClearAudioCache()
+                        audioCacheMb = dirSizeMb(File(context.filesDir, "muse_audio_cache"))
+                    },
+                    shape = CircleShape,
+                ) {
+                    Text("پاکسازی")
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("حافظه موقت شبکه و تصاویر", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+                Text(
+                    String.format("%.1f مگابایت", httpCacheMb),
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                 )
@@ -255,8 +316,7 @@ fun ProfileScreen(
                         File(context.cacheDir, "muse_http_cache").deleteRecursively()
                         File(context.cacheDir, "muse_image_cache").deleteRecursively()
                     }
-                    cacheMb = dirSizeMb(File(context.filesDir, "muse_audio_cache")) +
-                        dirSizeMb(File(context.cacheDir, "muse_http_cache")) +
+                    httpCacheMb = dirSizeMb(File(context.cacheDir, "muse_http_cache")) +
                         dirSizeMb(File(context.cacheDir, "muse_image_cache"))
                 },
                 shape = CircleShape,

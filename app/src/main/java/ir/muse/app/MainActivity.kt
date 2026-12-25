@@ -290,6 +290,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                 onBack = { showProfile = false },
                                 onLoggedOut = { showProfile = false },
                                 userPreferences = container.userPreferences,
+                                onClearAudioCache = { container.clearAudioCache() },
                             )
                         } else {
                             Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {

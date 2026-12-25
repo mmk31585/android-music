@@ -65,20 +65,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ir.muse.app.core.designsystem.BorderDefault
-import ir.muse.app.core.designsystem.BorderSubtle
-import ir.muse.app.core.designsystem.CanvasObsidian
 import ir.muse.app.core.designsystem.DangerCoral
 import ir.muse.app.core.designsystem.MuseBrandMark
-import ir.muse.app.core.designsystem.OnTurquoise
 import ir.muse.app.core.designsystem.SaffronAmber
-import ir.muse.app.core.designsystem.Surface1
-import ir.muse.app.core.designsystem.Surface2
-import ir.muse.app.core.designsystem.TextPrimary
-import ir.muse.app.core.designsystem.TextSecondary
-import ir.muse.app.core.designsystem.TextTertiary
-import ir.muse.app.core.designsystem.Turquoise
-import ir.muse.app.core.designsystem.TurquoiseSubtle
 import ir.muse.app.data.auth.AuthRepository
 import ir.muse.app.domain.model.PRESET_AVATARS
 import kotlinx.coroutines.delay
@@ -93,6 +82,7 @@ fun AuthScreen(
     onContinueAsGuest: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
     var step by remember { mutableStateOf(AuthStep.PHONE) }
     var phone by remember { mutableStateOf("") }
     var requestId by remember { mutableStateOf("") }
@@ -133,7 +123,7 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(CanvasObsidian)
+            .background(colorScheme.background)
             .statusBarsPadding(),
     ) {
         // Tehran After Dark dual ambient glow orbs
@@ -144,7 +134,7 @@ fun AuthScreen(
                 .align(Alignment.TopEnd)
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(Turquoise.copy(alpha = 0.16f), Color.Transparent),
+                        colors = listOf(colorScheme.primary.copy(alpha = 0.16f), Color.Transparent),
                     ),
                 ),
         )
@@ -174,7 +164,7 @@ fun AuthScreen(
             Text(
                 text = "MUSE",
                 style = MaterialTheme.typography.titleLarge,
-                color = TextPrimary,
+                color = colorScheme.onSurface,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 5.sp,
             )
@@ -182,7 +172,7 @@ fun AuthScreen(
             Text(
                 text = "صدایِ لحظه‌هایِ تو",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
+                color = colorScheme.onSurfaceVariant,
             )
 
             Spacer(Modifier.height(30.dp))
@@ -192,8 +182,8 @@ fun AuthScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(28.dp))
-                    .background(Surface1.copy(alpha = 0.94f))
-                    .border(1.dp, BorderSubtle, RoundedCornerShape(28.dp))
+                    .background(colorScheme.surfaceContainer.copy(alpha = 0.94f))
+                    .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(28.dp))
                     .padding(22.dp),
             ) {
                 AnimatedContent(
@@ -211,7 +201,7 @@ fun AuthScreen(
                                 Text(
                                     "شماره موبایلت را وارد کن تا کد تأیید پیامک شود.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary,
+                                    color = colorScheme.onSurfaceVariant,
                                 )
                             }
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -223,7 +213,7 @@ fun AuthScreen(
                                         Icon(
                                             Icons.Rounded.PhoneAndroid,
                                             contentDescription = null,
-                                            tint = Turquoise,
+                                            tint = colorScheme.primary,
                                         )
                                     },
                                     singleLine = true,
@@ -257,14 +247,14 @@ fun AuthScreen(
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Turquoise,
-                                    contentColor = OnTurquoise,
-                                    disabledContainerColor = Turquoise.copy(alpha = 0.25f),
-                                    disabledContentColor = TextTertiary,
+                                    containerColor = colorScheme.primary,
+                                    contentColor = colorScheme.onPrimary,
+                                    disabledContainerColor = colorScheme.primary.copy(alpha = 0.25f),
+                                    disabledContentColor = colorScheme.onSurfaceVariant,
                                 ),
                             ) {
                                 if (loading) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = OnTurquoise, strokeWidth = 2.dp)
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colorScheme.onPrimary, strokeWidth = 2.dp)
                                 } else {
                                     Text("دریافت کد تأیید", style = MaterialTheme.typography.labelLarge)
                                 }
@@ -277,7 +267,7 @@ fun AuthScreen(
                                     Text(
                                         text = "ادامه به عنوان مهمان",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = TextSecondary,
+                                        color = colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -289,7 +279,7 @@ fun AuthScreen(
                                 Text(
                                     "کد ۶ رقمی ارسال‌شده به $phone را وارد کن.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary,
+                                    color = colorScheme.onSurfaceVariant,
                                 )
                             }
 
@@ -303,7 +293,7 @@ fun AuthScreen(
                                         if (digits.length == 6) submitOtp()
                                     },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                    cursorBrush = SolidColor(Turquoise),
+                                    cursorBrush = SolidColor(colorScheme.primary),
                                     decorationBox = {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -317,13 +307,13 @@ fun AuthScreen(
                                                         .weight(1f)
                                                         .height(54.dp)
                                                         .clip(RoundedCornerShape(14.dp))
-                                                        .background(Surface2)
+                                                        .background(colorScheme.surfaceContainerHigh)
                                                         .border(
                                                             width = if (isFocused || char.isNotEmpty()) 1.5.dp else 1.dp,
                                                             color = when {
-                                                                isFocused -> Turquoise
-                                                                char.isNotEmpty() -> Turquoise.copy(alpha = 0.55f)
-                                                                else -> BorderDefault
+                                                                isFocused -> colorScheme.primary
+                                                                char.isNotEmpty() -> colorScheme.primary.copy(alpha = 0.55f)
+                                                                else -> colorScheme.outlineVariant
                                                             },
                                                             shape = RoundedCornerShape(14.dp),
                                                         ),
@@ -332,7 +322,7 @@ fun AuthScreen(
                                                     Text(
                                                         text = char,
                                                         style = MaterialTheme.typography.titleLarge,
-                                                        color = TextPrimary,
+                                                        color = colorScheme.onSurface,
                                                         textAlign = TextAlign.Center,
                                                     )
                                                 }
@@ -351,14 +341,14 @@ fun AuthScreen(
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                                 shape = RoundedCornerShape(16.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = Turquoise,
-                                    contentColor = OnTurquoise,
-                                    disabledContainerColor = Turquoise.copy(alpha = 0.25f),
-                                    disabledContentColor = TextTertiary,
+                                    containerColor = colorScheme.primary,
+                                    contentColor = colorScheme.onPrimary,
+                                    disabledContainerColor = colorScheme.primary.copy(alpha = 0.25f),
+                                    disabledContentColor = colorScheme.onSurfaceVariant,
                                 ),
                             ) {
                                 if (loading) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = OnTurquoise, strokeWidth = 2.dp)
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colorScheme.onPrimary, strokeWidth = 2.dp)
                                 } else {
                                     Text("تأیید و ورود", style = MaterialTheme.typography.labelLarge)
                                 }
@@ -369,7 +359,7 @@ fun AuthScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 TextButton(onClick = { step = AuthStep.PHONE; error = null }) {
-                                    Text("تغییر شماره", color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                    Text("تغییر شماره", color = colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                 }
                                 TextButton(
                                     enabled = resendCountdown == 0,
@@ -383,7 +373,7 @@ fun AuthScreen(
                                 ) {
                                     Text(
                                         text = if (resendCountdown > 0) "ارسال مجدد ($resendCountdown)" else "ارسال مجدد",
-                                        color = if (resendCountdown > 0) TextTertiary else Turquoise,
+                                        color = if (resendCountdown > 0) colorScheme.onSurfaceVariant else colorScheme.primary,
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 }
@@ -401,7 +391,7 @@ fun AuthScreen(
                                     value = username,
                                     onValueChange = { username = it.take(30) },
                                     placeholder = { Text("your_name") },
-                                    prefix = { Text("@", color = TextTertiary) },
+                                    prefix = { Text("@", color = colorScheme.onSurfaceVariant) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(16.dp),
                                     modifier = Modifier.fillMaxWidth(),
@@ -425,10 +415,10 @@ fun AuthScreen(
                                 enabled = username.trim().length >= 3 && !loading,
                                 modifier = Modifier.fillMaxWidth().height(52.dp),
                                 shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Turquoise, contentColor = OnTurquoise),
+                                colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary, contentColor = colorScheme.onPrimary),
                             ) {
                                 if (loading) {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = OnTurquoise, strokeWidth = 2.dp)
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = colorScheme.onPrimary, strokeWidth = 2.dp)
                                 } else {
                                     Text("شروع شنیدن", style = MaterialTheme.typography.labelLarge)
                                 }
@@ -447,8 +437,9 @@ fun NamedAvatarPicker(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("آواتار خودت را انتخاب کن", style = MaterialTheme.typography.labelLarge, color = TextSecondary)
+        Text("آواتار خودت را انتخاب کن", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSurfaceVariant)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -458,7 +449,7 @@ fun NamedAvatarPicker(
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSelected) TurquoiseSubtle else Color.Transparent)
+                        .background(if (isSelected) colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
                         .clickable { onSelect(avatar.serverUrl) }
                         .padding(vertical = 6.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -473,7 +464,7 @@ fun NamedAvatarPicker(
                                 .clip(CircleShape)
                                 .border(
                                     width = if (isSelected) 2.5.dp else 1.dp,
-                                    color = if (isSelected) Color(avatar.accentHex) else BorderDefault,
+                                    color = if (isSelected) Color(avatar.accentHex) else colorScheme.outlineVariant,
                                     shape = CircleShape,
                                 ),
                         )
@@ -483,10 +474,10 @@ fun NamedAvatarPicker(
                                     .align(Alignment.BottomEnd)
                                     .size(18.dp)
                                     .clip(CircleShape)
-                                    .background(Turquoise),
+                                    .background(colorScheme.primary),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = OnTurquoise, modifier = Modifier.size(12.dp))
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = colorScheme.onPrimary, modifier = Modifier.size(12.dp))
                             }
                         }
                     }
@@ -494,7 +485,7 @@ fun NamedAvatarPicker(
                     Text(
                         text = avatar.name,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isSelected) TextPrimary else TextSecondary,
+                        color = if (isSelected) colorScheme.onSurface else colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -505,13 +496,13 @@ fun NamedAvatarPicker(
 
 @Composable
 private fun museTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Turquoise,
-    unfocusedBorderColor = BorderDefault,
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
-    focusedContainerColor = Surface2,
-    unfocusedContainerColor = Surface2,
-    focusedLabelColor = Turquoise,
-    unfocusedLabelColor = TextTertiary,
-    cursorColor = Turquoise,
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    cursorColor = MaterialTheme.colorScheme.primary,
 )

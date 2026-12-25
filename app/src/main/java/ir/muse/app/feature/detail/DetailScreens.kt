@@ -52,21 +52,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ir.muse.app.core.designsystem.BorderSubtle
-import ir.muse.app.core.designsystem.CanvasObsidian
 import ir.muse.app.core.designsystem.DangerCoral
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackRow
-import ir.muse.app.core.designsystem.OnTurquoise
-import ir.muse.app.core.designsystem.Surface2
-import ir.muse.app.core.designsystem.SurfaceDialog
-import ir.muse.app.core.designsystem.TextPrimary
-import ir.muse.app.core.designsystem.TextSecondary
-import ir.muse.app.core.designsystem.TextTertiary
-import ir.muse.app.core.designsystem.Turquoise
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.Track
 
@@ -86,6 +77,7 @@ fun DetailScreen(
     isGuest: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
     var title by remember(target) { mutableStateOf("") }
     var subtitle by remember(target) { mutableStateOf("") }
     var coverUrl by remember(target) { mutableStateOf<String?>(null) }
@@ -101,8 +93,8 @@ fun DetailScreen(
     if (showRenameDialog && target is DetailTarget.Playlist) {
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
-            containerColor = SurfaceDialog,
-            title = { Text("تغییر نام پلی‌لیست", color = TextPrimary) },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("تغییر نام پلی‌لیست", color = colorScheme.onSurface) },
             text = {
                 OutlinedTextField(
                     value = renameText,
@@ -123,12 +115,12 @@ fun DetailScreen(
                         }
                     },
                 ) {
-                    Text("ذخیره", color = Turquoise)
+                    Text("ذخیره", color = colorScheme.primary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showRenameDialog = false }) {
-                    Text("انصراف", color = TextSecondary)
+                    Text("انصراف", color = colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -137,9 +129,9 @@ fun DetailScreen(
     if (showDeleteConfirm && target is DetailTarget.Playlist) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            containerColor = SurfaceDialog,
-            title = { Text("حذف پلی‌لیست", color = TextPrimary) },
-            text = { Text("آیا از حذف «$title» مطمئن هستی؟", color = TextSecondary) },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("حذف پلی‌لیست", color = colorScheme.onSurface) },
+            text = { Text("آیا از حذف «$title» مطمئن هستی؟", color = colorScheme.onSurfaceVariant) },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteConfirm = false
@@ -152,7 +144,7 @@ fun DetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("انصراف", color = TextSecondary)
+                    Text("انصراف", color = colorScheme.onSurfaceVariant)
                 }
             },
         )
@@ -199,7 +191,7 @@ fun DetailScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Turquoise.copy(alpha = 0.14f), CanvasObsidian, CanvasObsidian),
+                    colors = listOf(colorScheme.primary.copy(alpha = 0.14f), colorScheme.background, colorScheme.background),
                 ),
             )
             .statusBarsPadding(),
@@ -290,13 +282,13 @@ fun DetailScreen(
                             Text(
                                 text = title,
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = TextPrimary,
+                                color = colorScheme.onBackground,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (subtitle.isNotBlank()) {
-                                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
                             }
                             if (tracks.isNotEmpty() || (isArtist && !isGuest)) {
                                 Spacer(Modifier.height(4.dp))
@@ -332,7 +324,7 @@ fun DetailScreen(
                                             Text(
                                                 text = if (isFollowing) "دنبال می‌شود" else "دنبال کردن",
                                                 style = MaterialTheme.typography.labelLarge,
-                                                color = if (isFollowing) Turquoise else TextPrimary,
+                                                color = if (isFollowing) colorScheme.primary else colorScheme.onSurface,
                                             )
                                         }
                                     }
@@ -373,7 +365,7 @@ fun DetailScreen(
                                                     },
                                                     modifier = Modifier.size(34.dp),
                                                 ) {
-                                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "انتقال به بالا", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "انتقال به بالا", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                                 }
                                             }
                                             if (index < tracks.lastIndex) {
@@ -391,7 +383,7 @@ fun DetailScreen(
                                                     },
                                                     modifier = Modifier.size(34.dp),
                                                 ) {
-                                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "انتقال به پایین", tint = TextSecondary, modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "انتقال به پایین", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                                 }
                                             }
                                             IconButton(
@@ -403,7 +395,7 @@ fun DetailScreen(
                                                 },
                                                 modifier = Modifier.size(34.dp),
                                             ) {
-                                                Icon(Icons.Rounded.Close, contentDescription = "حذف از پلی‌لیست", tint = TextTertiary, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Rounded.Close, contentDescription = "حذف از پلی‌لیست", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                             }
                                         }
                                     }

@@ -91,17 +91,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.muse.app.AppContainer
 import ir.muse.app.MuseApplication
-import ir.muse.app.core.designsystem.BorderSubtle
-import ir.muse.app.core.designsystem.CanvasObsidian
 import ir.muse.app.core.designsystem.LyricsLineStyle
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseTheme
 import ir.muse.app.core.designsystem.MuseTrackRow
-import ir.muse.app.core.designsystem.Surface2
 import ir.muse.app.core.designsystem.TextMuted
-import ir.muse.app.core.designsystem.TextPrimary
-import ir.muse.app.core.designsystem.TextSecondary
-import ir.muse.app.core.designsystem.TextTertiary
 import ir.muse.app.core.designsystem.formatDuration
 import ir.muse.app.data.music.LrcParser
 import ir.muse.app.domain.model.Lyrics
@@ -209,6 +203,7 @@ private fun LockScreenPlayerScreen(
     val onAccent = contrastOnColor(accent)
     var overlay by remember { mutableStateOf(LockOverlay.NONE) }
     var isLiked by remember(track.id) { mutableStateOf(track.isLiked) }
+    val colorScheme = MaterialTheme.colorScheme
     var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
 
     var isDragging by remember { mutableStateOf(false) }
@@ -233,21 +228,21 @@ private fun LockScreenPlayerScreen(
     val liveIndex = remember(currentLyrics, state.positionMs) {
         val l = currentLyrics ?: return@remember -1
         if (l.lines.isEmpty()) return@remember -1
-        if (l.isSynced) LrcParser.activeLineIndex(l.lines, state.positionMs) else 0
+        if (l.isSynced) LrcParser.activeLineIndex(l.lines, state.positionMs) else -1
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                drawRect(CanvasObsidian)
+                drawRect(colorScheme.background)
                 drawRect(
                     Brush.verticalGradient(
                         colors = listOf(
                             accent.copy(alpha = 0.40f),
                             accent.copy(alpha = 0.14f),
-                            CanvasObsidian.copy(alpha = 0.96f),
-                            CanvasObsidian,
+                            colorScheme.background.copy(alpha = 0.96f),
+                            colorScheme.background,
                         ),
                     ),
                 )
@@ -265,7 +260,7 @@ private fun LockScreenPlayerScreen(
             Text(
                 text = clockText,
                 style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                color = TextPrimary,
+                color = colorScheme.onSurface,
                 fontWeight = FontWeight.Light,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -274,18 +269,18 @@ private fun LockScreenPlayerScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Surface2),
+                        .background(colorScheme.surfaceContainerHigh),
                 ) {
-                    Icon(Icons.Rounded.LockOpen, contentDescription = "باز کردن قفل", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.LockOpen, contentDescription = "باز کردن قفل", tint = colorScheme.onSurface, modifier = Modifier.size(20.dp))
                 }
                 IconButton(
                     onClick = onClose,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Surface2),
+                        .background(colorScheme.surfaceContainerHigh),
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = TextPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Rounded.Close, contentDescription = "بستن", tint = colorScheme.onSurface, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -312,15 +307,22 @@ private fun LockScreenPlayerScreen(
                             iconSize = 60.dp,
                         )
                         Spacer(Modifier.height(20.dp))
+                        val titleFontSize = when {
+                            track.title.length > 36 -> 15.sp
+                            track.title.length > 22 -> 18.sp
+                            else -> 22.sp
+                        }
                         Text(
                             text = track.title,
                             style = MaterialTheme.typography.headlineSmall.copy(
+                                fontSize = titleFontSize,
+                                lineHeight = titleFontSize * 1.25f,
                                 textDirection = TextDirection.Content,
                                 textAlign = TextAlign.Center,
                             ),
-                            color = TextPrimary,
+                            color = colorScheme.onSurface,
                             fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -331,7 +333,7 @@ private fun LockScreenPlayerScreen(
                                 textDirection = TextDirection.Content,
                                 textAlign = TextAlign.Center,
                             ),
-                            color = TextSecondary,
+                            color = colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth(),
@@ -343,7 +345,7 @@ private fun LockScreenPlayerScreen(
                     val l = currentLyrics
                     if (l == null || l.lines.isEmpty()) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("متنی برای این آهنگ ثبت نشده است.", color = TextTertiary)
+                            Text("متنی برای این آهنگ ثبت نشده است.", color = colorScheme.onSurfaceVariant)
                         }
                     } else {
                         val hasTimestamps = l.isSynced
@@ -368,7 +370,7 @@ private fun LockScreenPlayerScreen(
                                         textAlign = TextAlign.Center,
                                     ),
                                     color = when {
-                                        !hasTimestamps -> TextPrimary
+                                        !hasTimestamps -> colorScheme.onSurface
                                         isActive -> accent
                                         else -> TextMuted
                                     },
@@ -407,6 +409,7 @@ private fun LockScreenPlayerScreen(
         // Fixed-height live moving lyric line right between cover and controls
         if (overlay == LockOverlay.NONE) {
             val hasLine = currentLyrics != null &&
+                currentLyrics.isSynced &&
                 currentLyrics.lines.isNotEmpty() &&
                 liveIndex in currentLyrics.lines.indices
             Box(
@@ -494,19 +497,19 @@ private fun LockScreenPlayerScreen(
                             .size(if (isDragging) 20.dp else 14.dp)
                             .clip(CircleShape)
                             .background(accent)
-                            .border(2.dp, CanvasObsidian, CircleShape),
+                            .border(2.dp, colorScheme.background, CircleShape),
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         formatDuration(displayedPositionMs),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = TextTertiary,
+                        color = colorScheme.onSurfaceVariant,
                     )
                     Text(
                         formatDuration(state.durationMs),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = TextTertiary,
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -518,7 +521,7 @@ private fun LockScreenPlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = { controller.skipPrevious() }, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "قبلی", tint = TextPrimary, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "قبلی", tint = colorScheme.onSurface, modifier = Modifier.size(36.dp))
                     }
                     Box(
                         modifier = Modifier
@@ -540,7 +543,7 @@ private fun LockScreenPlayerScreen(
                         }
                     }
                     IconButton(onClick = { controller.skipNext() }, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = TextPrimary, modifier = Modifier.size(36.dp))
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = colorScheme.onSurface, modifier = Modifier.size(36.dp))
                     }
                 }
             }
@@ -553,7 +556,7 @@ private fun LockScreenPlayerScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(CircleShape)
-                .background(Surface2)
+                .background(colorScheme.surfaceContainerHigh)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -562,14 +565,14 @@ private fun LockScreenPlayerScreen(
                 Icon(
                     Icons.Rounded.Shuffle,
                     contentDescription = "پخش تصادفی",
-                    tint = if (state.shuffleEnabled) accent else TextSecondary,
+                    tint = if (state.shuffleEnabled) accent else colorScheme.onSurfaceVariant,
                 )
             }
             IconButton(onClick = { overlay = if (overlay == LockOverlay.QUEUE) LockOverlay.NONE else LockOverlay.QUEUE }) {
                 Icon(
                     Icons.AutoMirrored.Rounded.QueueMusic,
                     contentDescription = "صف پخش",
-                    tint = if (overlay == LockOverlay.QUEUE) accent else TextSecondary,
+                    tint = if (overlay == LockOverlay.QUEUE) accent else colorScheme.onSurfaceVariant,
                 )
             }
             IconButton(
@@ -585,7 +588,7 @@ private fun LockScreenPlayerScreen(
                 Icon(
                     imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "علاقه‌مندی",
-                    tint = if (isLiked) accent else TextSecondary,
+                    tint = if (isLiked) accent else colorScheme.onSurfaceVariant,
                 )
             }
             val hasLyrics = currentLyrics?.lines?.isNotEmpty() == true
@@ -597,9 +600,9 @@ private fun LockScreenPlayerScreen(
                     Icons.Rounded.Lyrics,
                     contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
                     tint = when {
-                        !hasLyrics -> TextTertiary.copy(alpha = 0.35f)
+                        !hasLyrics -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                         overlay == LockOverlay.LYRICS -> accent
-                        else -> TextSecondary
+                        else -> colorScheme.onSurfaceVariant
                     },
                 )
             }
@@ -607,7 +610,7 @@ private fun LockScreenPlayerScreen(
                 Icon(
                     imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = "تکرار",
-                    tint = if (state.repeatMode != RepeatMode.OFF) accent else TextSecondary,
+                    tint = if (state.repeatMode != RepeatMode.OFF) accent else colorScheme.onSurfaceVariant,
                 )
             }
         }
