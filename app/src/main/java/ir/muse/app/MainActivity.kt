@@ -37,14 +37,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -384,36 +387,76 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                         )
                                     }
 
-                                    NavigationBar(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        tonalElevation = 0.dp,
+                                    // Floating pill bottom dock matching mobile web design
+                                    val dockTabs = listOf(
+                                        Triple(MainTab.HOME, "خانه", Icons.Rounded.Home),
+                                        Triple(MainTab.SEARCH, "جستجو", Icons.Rounded.Search),
+                                        Triple(MainTab.LIBRARY, "کتابخانه", Icons.Rounded.QueueMusic),
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                                            .shadow(
+                                                elevation = 16.dp,
+                                                shape = RoundedCornerShape(32.dp),
+                                                ambientColor = Color.Black.copy(alpha = 0.55f),
+                                                spotColor = Color.Black.copy(alpha = 0.55f),
+                                            )
+                                            .clip(RoundedCornerShape(32.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f))
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(32.dp))
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceEvenly,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        val itemColors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        )
-                                        NavigationBarItem(
-                                            selected = activeTab == MainTab.HOME && activeDetail == null,
-                                            onClick = { activeDetail = null; activeTab = MainTab.HOME },
-                                            icon = { Icon(Icons.Rounded.Home, contentDescription = "خانه") },
-                                            colors = itemColors,
-                                            alwaysShowLabel = false,
-                                        )
-                                        NavigationBarItem(
-                                            selected = activeTab == MainTab.SEARCH && activeDetail == null,
-                                            onClick = { activeDetail = null; activeTab = MainTab.SEARCH },
-                                            icon = { Icon(Icons.Rounded.Search, contentDescription = "جستجو") },
-                                            colors = itemColors,
-                                            alwaysShowLabel = false,
-                                        )
-                                        NavigationBarItem(
-                                            selected = activeTab == MainTab.LIBRARY && activeDetail == null,
-                                            onClick = { activeDetail = null; activeTab = MainTab.LIBRARY },
-                                            icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = "کتابخانه") },
-                                            colors = itemColors,
-                                            alwaysShowLabel = false,
-                                        )
+                                        dockTabs.forEach { (tab, label, icon) ->
+                                            val selected = activeTab == tab && activeDetail == null
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(26.dp))
+                                                    .background(
+                                                        if (selected) {
+                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                        } else {
+                                                            Color.Transparent
+                                                        },
+                                                    )
+                                                    .clickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication = null,
+                                                    ) {
+                                                        activeDetail = null
+                                                        activeTab = tab
+                                                    }
+                                                    .padding(vertical = 8.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = icon,
+                                                    contentDescription = label,
+                                                    tint = if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
