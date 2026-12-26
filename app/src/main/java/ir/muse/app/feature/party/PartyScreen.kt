@@ -180,11 +180,6 @@ fun AdminPartyScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        text = "ویژه مدیران",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.primary,
-                    )
                 }
             }
             Row {

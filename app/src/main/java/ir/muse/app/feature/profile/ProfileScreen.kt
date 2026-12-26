@@ -335,7 +335,7 @@ fun ProfileScreen(
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = CircleShape,
             ) {
-                Text("مدیریت Listening Party (ویژه ادمین)", color = colorScheme.primary)
+                Text("Listening Party", color = colorScheme.primary)
             }
         }
 
