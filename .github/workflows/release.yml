@@ -65,28 +65,7 @@ jobs:
           MUSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Prepare and verify APK signature
-        run: |
-          APK=$(find app/build/outputs/apk/release -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
-          if [ -z "$APK" ]; then
-            echo "::error::No signed release APK found under app/build/outputs/apk/release!"
-            ls -la app/build/outputs/apk/release || true
-            exit 1
-          fi
-          cp "$APK" muse-android-release.apk
-          ls -lh muse-android-release.apk
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -z "$APKSIGNER" ]; then
-            echo "::error::apksigner not found under ANDROID_HOME/build-tools; cannot verify APK signature."
-            exit 1
-          fi
-          "$APKSIGNER" verify --verbose muse-android-release.apk
-
-      - name: Clean up keystore
-        if: always()
-        run: rm -f app/release.keystore
-
-      - name: Determine and push release tag
+      - name: Determine release tag
         id: meta
         run: |
           if [ -n "${{ github.event.inputs.tag_name }}" ]; then
@@ -105,18 +84,50 @@ jobs:
               PATCH=$(echo "$BASE" | cut -d. -f3)
               TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
             fi
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -f "$TAG" "$GITHUB_SHA"
-            git push origin "$TAG" --force
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "apk_name=MUSE-${TAG}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare, verify APK signature, and generate SHA-256
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error::No signed release APK found under app/build/outputs/apk/release!"
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
+          OUT="${{ steps.meta.outputs.apk_name }}"
+          cp "$APK" "$OUT"
+          ls -lh "$OUT"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under ANDROID_HOME/build-tools; cannot verify APK signature."
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose "$OUT"
+          sha256sum "$OUT" > "${OUT}.sha256"
+          cat "${OUT}.sha256"
+
+      - name: Clean up keystore
+        if: always()
+        run: rm -f app/release.keystore
+
+      - name: Push release tag (for pushes to main)
+        if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/v')
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push origin "$TAG" --force
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: muse-android-release-apk
-          path: muse-android-release.apk
+          name: MUSE-${{ steps.meta.outputs.tag }}
+          path: |
+            ${{ steps.meta.outputs.apk_name }}
+            ${{ steps.meta.outputs.apk_name }}.sha256
           retention-days: 30
 
       - name: Publish GitHub Release
@@ -125,4 +136,6 @@ jobs:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: MUSE Android ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
-          files: muse-android-release.apk
+          files: |
+            ${{ steps.meta.outputs.apk_name }}
+            ${{ steps.meta.outputs.apk_name }}.sha256
