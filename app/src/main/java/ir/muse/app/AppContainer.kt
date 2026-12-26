@@ -47,10 +47,10 @@ class AppContainer(context: Context) {
     val tokenStorage = SecureTokenStorage(appContext)
     val userPreferences = UserPreferencesStore(appContext)
 
-    // 250 MB persistent LRU audio cache stored in filesDir so Android does NOT purge it on app updates
+    // 500 MB persistent LRU audio cache stored in filesDir so Android does NOT purge it on app updates
     val audioCache: SimpleCache by lazy {
         val cacheDir = File(appContext.filesDir, "muse_audio_cache")
-        val evictor = LeastRecentlyUsedCacheEvictor(250L * 1024L * 1024L)
+        val evictor = LeastRecentlyUsedCacheEvictor(500L * 1024L * 1024L)
         SimpleCache(cacheDir, evictor, StandaloneDatabaseProvider(appContext))
     }
 
@@ -147,8 +147,9 @@ class AppContainer(context: Context) {
         .build()
 
     val streamingOkHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .addInterceptor(authInterceptor)
         .authenticator(authenticator)
