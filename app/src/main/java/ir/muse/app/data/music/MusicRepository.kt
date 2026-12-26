@@ -206,7 +206,7 @@ class MusicRepository(
         val items = data?.items.orEmpty().map { it.toDomain() }.distinctBy { it.id }
         NewReleasesPage(
             items = items,
-            hasMore = data?.hasMore == true && !data.nextCursor.isNullOrBlank(),
+            hasMore = data != null && data.hasMore && !data.nextCursor.isNullOrBlank(),
             nextCursor = data?.nextCursor,
         )
     }

@@ -52,7 +52,6 @@ class PlaybackController(
     private var lastRetriedTrackId: String? = null
     private var expandJob: Job? = null
     private var queueGen: Int = 0
-    private var expandJob: Job? = null
 
     private fun loadSavedShuffleMode(): ShuffleMode {
         val raw = prefs.getString("shuffle_mode", null) ?: return ShuffleMode.OFF
