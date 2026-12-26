@@ -161,17 +161,26 @@ class MusicRepository(
                 }.getOrDefault(emptyList())
             }
             val recent = if (!isGuest) {
-                async { runCatching { api.getRecentlyPlayed().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
+                async<List<Track>> {
+                    runCatching { api.getRecentlyPlayed().data?.items.orEmpty().map { it.toDomain() } }
+                        .getOrDefault(emptyList())
+                }
             } else {
                 null
             }
             val forYou = if (!isGuest) {
-                async { runCatching { api.getForYou().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
+                async<List<Track>> {
+                    runCatching { api.getForYou().data?.items.orEmpty().map { it.toDomain() } }
+                        .getOrDefault(emptyList())
+                }
             } else {
                 null
             }
             val discover = if (!isGuest) {
-                async { runCatching { api.getDiscoverWeekly().data?.tracks.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
+                async<List<Track>> {
+                    runCatching { api.getDiscoverWeekly().data?.tracks.orEmpty().map { it.toDomain() } }
+                        .getOrDefault(emptyList())
+                }
             } else {
                 null
             }
