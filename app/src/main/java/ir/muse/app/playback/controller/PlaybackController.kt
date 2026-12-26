@@ -51,7 +51,35 @@ class PlaybackController(
     private var restoredOnce = false
     private var lastRetriedTrackId: String? = null
     private var expandJob: Job? = null
+    private var fadeJob: Job? = null
     private var queueGen: Int = 0
+
+    private suspend fun animateVolume(
+        mc: MediaController,
+        from: Float,
+        to: Float,
+        durationMs: Long,
+        steps: Int = 8,
+    ) {
+        val safeSteps = steps.coerceAtLeast(1)
+        val stepDelay = (durationMs / safeSteps).coerceAtLeast(12L)
+        for (i in 0..safeSteps) {
+            val t = i.toFloat() / safeSteps.toFloat()
+            mc.volume = (from + (to - from) * t).coerceIn(0f, 1f)
+            if (i < safeSteps) delay(stepDelay)
+        }
+    }
+
+    private fun fadeIn(mc: MediaController, durationMs: Long = 260L) {
+        fadeJob?.cancel()
+        fadeJob = scope.launch {
+            try {
+                animateVolume(mc, from = 0.05f, to = 1f, durationMs = durationMs)
+            } finally {
+                mc.volume = 1f
+            }
+        }
+    }
     private var activeListenTrackId: String? = null
     private var activeListenStartMs: Long = 0L
     private var accumulatedListenMs: Long = 0L
@@ -391,10 +419,18 @@ class PlaybackController(
                 _state.update { it.copy(isBuffering = false, error = "سرویس پخش در دسترس نیست.") }
                 return@launch
             }
+            if (mc.isPlaying) {
+                animateVolume(mc, from = 1f, to = 0.05f, durationMs = 180L, steps = 6)
+                if (queueGen != gen) {
+                    mc.volume = 1f
+                    return@launch
+                }
+            }
             mc.setMediaItems(updatedQueue.map { it.toMediaItem() }, startIndex, 0L)
             mc.shuffleModeEnabled = _state.value.shuffleMode == ShuffleMode.QUEUE
             mc.prepare()
             mc.play()
+            fadeIn(mc, durationMs = 280L)
 
             // When playing a single track (e.g. from Search) with autoplay enabled, or in SIMILAR/CATALOG shuffle mode,
             // automatically expand the queue with similar/catalog tracks so playback continues.
@@ -464,7 +500,21 @@ class PlaybackController(
             playTrack(saved, _state.value.queue.ifEmpty { listOf(saved) })
             return
         }
-        if (mc.isPlaying) mc.pause() else mc.play()
+        fadeJob?.cancel()
+        if (mc.isPlaying) {
+            fadeJob = scope.launch {
+                try {
+                    animateVolume(mc, from = mc.volume.coerceIn(0f, 1f), to = 0.05f, durationMs = 160L, steps = 6)
+                    mc.pause()
+                } finally {
+                    mc.volume = 1f
+                }
+            }
+        } else {
+            mc.volume = 0.05f
+            mc.play()
+            fadeIn(mc, durationMs = 240L)
+        }
     }
 
     fun seekTo(positionMs: Long) {
@@ -477,7 +527,18 @@ class PlaybackController(
         val mc = controller ?: return
         val mode = _state.value.shuffleMode
         if (mc.hasNextMediaItem()) {
-            mc.seekToNextMediaItem()
+            fadeJob?.cancel()
+            fadeJob = scope.launch {
+                try {
+                    if (mc.isPlaying) {
+                        animateVolume(mc, from = mc.volume.coerceIn(0f, 1f), to = 0.05f, durationMs = 160L, steps = 6)
+                    }
+                    mc.seekToNextMediaItem()
+                    animateVolume(mc, from = 0.05f, to = 1f, durationMs = 260L, steps = 8)
+                } finally {
+                    mc.volume = 1f
+                }
+            }
         } else if (mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG) {
             val current = _state.value.currentTrack ?: return
             expandQueueForMode(seedTrack = current, mode = mode, playNextIfIdle = true)
