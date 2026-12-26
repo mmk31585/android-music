@@ -75,6 +75,7 @@ fun ProfileScreen(
     onLoggedOut: () -> Unit,
     userPreferences: UserPreferencesStore? = null,
     onClearAudioCache: (() -> Unit)? = null,
+    onOpenParty: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -322,6 +323,19 @@ fun ProfileScreen(
                 shape = CircleShape,
             ) {
                 Text("پاکسازی")
+            }
+        }
+
+        val isAdmin = user.role.equals("admin", ignoreCase = true) ||
+            user.role.equals("superadmin", ignoreCase = true)
+        if (isAdmin && onOpenParty != null) {
+            HorizontalDivider(color = colorScheme.outlineVariant)
+            OutlinedButton(
+                onClick = onOpenParty,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = CircleShape,
+            ) {
+                Text("مدیریت Listening Party (ویژه ادمین)", color = colorScheme.primary)
             }
         }
 

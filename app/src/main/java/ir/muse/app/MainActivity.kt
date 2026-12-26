@@ -95,6 +95,7 @@ import ir.muse.app.feature.detail.DetailTarget
 import ir.muse.app.feature.home.HomeScreen
 import ir.muse.app.feature.library.LibraryScreen
 import ir.muse.app.feature.onboarding.WelcomeTourDialog
+import ir.muse.app.feature.party.AdminPartyScreen
 import ir.muse.app.feature.player.FullscreenPlayerScreen
 import ir.muse.app.feature.player.MiniPlayerBar
 import ir.muse.app.feature.profile.ProfileScreen
@@ -165,6 +166,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
     val activeDetail = detailStack.lastOrNull()
     var showPlayer by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
+    var showParty by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
     var isOnline by remember { mutableStateOf(container.isOnline()) }
     val appScope = rememberCoroutineScope()
@@ -302,14 +304,35 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                 },
                             )
                         }
-                        if (showProfile && authedUser != null) {
+                        val isAdmin = authedUser != null && (
+                            authedUser.role.equals("admin", ignoreCase = true) ||
+                                authedUser.role.equals("superadmin", ignoreCase = true)
+                            )
+                        if (showParty && isAdmin) {
+                            AdminPartyScreen(
+                                partyApi = container.partyApi,
+                                playbackController = container.playbackController,
+                                onBack = { showParty = false },
+                            )
+                        } else if (showProfile && authedUser != null) {
                             ProfileScreen(
                                 user = authedUser,
                                 authRepository = container.authRepository,
                                 onBack = { showProfile = false },
-                                onLoggedOut = { showProfile = false },
+                                onLoggedOut = {
+                                    showProfile = false
+                                    showParty = false
+                                },
                                 userPreferences = container.userPreferences,
                                 onClearAudioCache = { container.clearAudioCache() },
+                                onOpenParty = if (isAdmin) {
+                                    {
+                                        showProfile = false
+                                        showParty = true
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                         } else {
                             Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
