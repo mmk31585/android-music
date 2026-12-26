@@ -52,6 +52,45 @@ class PlaybackController(
     private var lastRetriedTrackId: String? = null
     private var expandJob: Job? = null
     private var queueGen: Int = 0
+    private var activeListenTrackId: String? = null
+    private var activeListenStartMs: Long = 0L
+    private var accumulatedListenMs: Long = 0L
+
+    private fun loadSavedAutoplayEnabled(): Boolean = prefs.getBoolean("autoplay_enabled", true)
+
+    private fun saveAutoplayEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("autoplay_enabled", enabled).apply()
+    }
+
+    fun setAutoplayEnabled(enabled: Boolean) {
+        saveAutoplayEnabled(enabled)
+        _state.update { it.copy(autoplayEnabled = enabled) }
+    }
+
+    private fun flushQualifiedPlay(completed: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (activeListenStartMs > 0L) {
+            accumulatedListenMs += (now - activeListenStartMs).coerceAtLeast(0L)
+            activeListenStartMs = 0L
+        }
+        val trackId = activeListenTrackId
+        val listenedSeconds = (accumulatedListenMs / 1000L).toInt()
+        val trackDurMs = _state.value.durationMs
+        accumulatedListenMs = 0L
+        activeListenTrackId = null
+        if (!trackId.isNullOrBlank() && listenedSeconds > 15) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    musicRepository.recordPlayHistory(
+                        trackId = trackId,
+                        durationSeconds = listenedSeconds,
+                        completed = completed,
+                        trackDurationMs = trackDurMs,
+                    )
+                }
+            }
+        }
+    }
 
     private fun loadSavedShuffleMode(): ShuffleMode {
         val raw = prefs.getString("shuffle_mode", null) ?: return ShuffleMode.OFF
@@ -105,10 +144,19 @@ class PlaybackController(
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying, error = null) }
+            val now = android.os.SystemClock.elapsedRealtime()
             if (isPlaying) {
                 lastRetriedTrackId = null
+                if (activeListenTrackId == null) {
+                    activeListenTrackId = _state.value.currentTrack?.id
+                }
+                activeListenStartMs = now
                 startPositionTicker()
             } else {
+                if (activeListenStartMs > 0L) {
+                    accumulatedListenMs += (now - activeListenStartMs).coerceAtLeast(0L)
+                    activeListenStartMs = 0L
+                }
                 stopPositionTicker()
                 saveLastPlayback(_state.value.currentTrack?.id, controller?.currentPosition ?: _state.value.positionMs)
             }
@@ -116,6 +164,9 @@ class PlaybackController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             val buffering = playbackState == Player.STATE_BUFFERING
+            if (playbackState == Player.STATE_ENDED) {
+                flushQualifiedPlay(completed = true)
+            }
             _state.update {
                 it.copy(
                     isBuffering = buffering,
@@ -126,9 +177,16 @@ class PlaybackController(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val c = controller ?: return
+            val completed = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+            if (activeListenTrackId != null && activeListenTrackId != mediaItem?.mediaId) {
+                flushQualifiedPlay(completed = completed)
+            }
             val index = c.currentMediaItemIndex
             val track = mediaItem?.mediaId?.let { trackCache[it] } ?: _state.value.queue.getOrNull(index)
             val pos = c.currentPosition.coerceAtLeast(0L)
+            activeListenTrackId = track?.id
+            accumulatedListenMs = 0L
+            activeListenStartMs = if (c.isPlaying) android.os.SystemClock.elapsedRealtime() else 0L
             saveLastPlayback(track?.id, pos)
             _state.update {
                 it.copy(
@@ -266,6 +324,7 @@ class PlaybackController(
                 shuffleEnabled = savedShuffle != ShuffleMode.OFF,
                 shuffleMode = savedShuffle,
                 repeatMode = mappedRepeat,
+                autoplayEnabled = loadSavedAutoplayEnabled(),
             )
         }
         if (mc.isPlaying) {
@@ -321,6 +380,7 @@ class PlaybackController(
                     positionMs = 0L,
                     durationMs = resolvedTrack.durationSeconds * 1000L,
                     isBuffering = true,
+                    autoQueuedIds = emptySet(),
                     error = null,
                 )
             }
@@ -336,10 +396,10 @@ class PlaybackController(
             mc.prepare()
             mc.play()
 
-            // When playing a single track (e.g. from Search) or in SIMILAR/CATALOG shuffle mode,
+            // When playing a single track (e.g. from Search) with autoplay enabled, or in SIMILAR/CATALOG shuffle mode,
             // automatically expand the queue with similar/catalog tracks so playback continues.
             val mode = _state.value.shuffleMode
-            if (updatedQueue.size <= 1 || mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG) {
+            if ((updatedQueue.size <= 1 && _state.value.autoplayEnabled) || mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG) {
                 expandQueueForMode(
                     seedTrack = resolvedTrack,
                     mode = if (mode == ShuffleMode.CATALOG) ShuffleMode.CATALOG else ShuffleMode.SIMILAR,
@@ -384,7 +444,12 @@ class PlaybackController(
             val mc = controller ?: return@launch
             val insertStartIndex = mc.mediaItemCount
             mc.addMediaItems(toAdd.map { it.toMediaItem() })
-            _state.update { it.copy(queue = it.queue + toAdd) }
+            _state.update {
+                it.copy(
+                    queue = it.queue + toAdd,
+                    autoQueuedIds = it.autoQueuedIds + toAdd.map { t -> t.id },
+                )
+            }
             if (playNextIfIdle && insertStartIndex in 0 until mc.mediaItemCount) {
                 mc.seekToDefaultPosition(insertStartIndex)
                 mc.play()
@@ -486,6 +551,28 @@ class PlaybackController(
         _state.update { it.copy(queue = it.queue + track) }
     }
 
+    fun playNext(track: Track) {
+        val mc = controller
+        if (mc == null || mc.mediaItemCount == 0 || _state.value.queue.isEmpty()) {
+            playTrack(track)
+            return
+        }
+        trackCache[track.id] = track
+        val insertIdx = (mc.currentMediaItemIndex + 1).coerceIn(0, mc.mediaItemCount)
+        mc.addMediaItem(insertIdx, track.toMediaItem())
+        _state.update { s ->
+            val nextQueue = s.queue.toMutableList()
+            val listIdx = insertIdx.coerceIn(0, nextQueue.size)
+            nextQueue.add(listIdx, track)
+            s.copy(queue = nextQueue)
+        }
+    }
+
+    fun startTrackRadio(seedTrack: Track) {
+        setShuffleMode(ShuffleMode.SIMILAR)
+        playTrack(seedTrack, listOf(seedTrack))
+    }
+
     fun playFromQueueIndex(index: Int) {
         val mc = controller ?: return
         if (index in 0 until mc.mediaItemCount) {
@@ -518,7 +605,7 @@ class PlaybackController(
         for (i in mc.mediaItemCount - 1 downTo 0) {
             if (i != currentIdx) mc.removeMediaItem(i)
         }
-        _state.update { it.copy(queue = listOf(currentTrack), currentIndex = 0) }
+        _state.update { it.copy(queue = listOf(currentTrack), currentIndex = 0, autoQueuedIds = emptySet()) }
     }
 
     private fun startPositionTicker() {

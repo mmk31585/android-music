@@ -10,6 +10,7 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -41,8 +42,6 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
@@ -71,8 +70,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.widget.ImageView
@@ -164,12 +161,15 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
     }
 
     var activeTab by remember { mutableStateOf(MainTab.HOME) }
-    var activeDetail by remember { mutableStateOf<DetailTarget?>(null) }
+    var detailStack by remember { mutableStateOf<List<DetailTarget>>(emptyList()) }
+    val activeDetail = detailStack.lastOrNull()
     var showPlayer by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
     var isOnline by remember { mutableStateOf(container.isOnline()) }
     val appScope = rememberCoroutineScope()
+    val pushDetail: (DetailTarget) -> Unit = { target -> detailStack = detailStack + target }
+    val popDetail: () -> Unit = { if (detailStack.isNotEmpty()) detailStack = detailStack.dropLast(1) }
 
     val context = LocalContext.current
     DisposableEffect(context) {
@@ -201,9 +201,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
         } else if (authState is AuthState.Unauthenticated) {
             container.deviceSyncManager.stop()
             container.musicRepository.clearSessionData()
-            if (activeDetail is DetailTarget.Favorites || activeDetail is DetailTarget.Playlist) {
-                activeDetail = null
-            }
+            detailStack = detailStack.filterNot { it is DetailTarget.Favorites || it is DetailTarget.Playlist }
         }
     }
 
@@ -274,6 +272,17 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
             is AuthState.Unauthenticated, is AuthState.Authenticated -> {
                 val isGuest = state is AuthState.Unauthenticated
                 val authedUser = (state as? AuthState.Authenticated)?.user
+                BackHandler(
+                    enabled = showPlayer || showProfile || (showAuth && isGuest) || detailStack.isNotEmpty() || activeTab != MainTab.HOME,
+                ) {
+                    when {
+                        showPlayer -> showPlayer = false
+                        showProfile -> showProfile = false
+                        showAuth && isGuest -> showAuth = false
+                        detailStack.isNotEmpty() -> popDetail()
+                        activeTab != MainTab.HOME -> activeTab = MainTab.HOME
+                    }
+                }
                 if (showAuth && isGuest) {
                     AuthScreen(
                         authRepository = container.authRepository,
@@ -310,9 +319,14 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                         target = detail,
                                         musicRepository = container.musicRepository,
                                         currentTrackId = currentTrackId,
-                                        onBack = { activeDetail = null },
+                                        onBack = popDetail,
                                         onPlayTrack = { track, queue -> container.playbackController.playTrack(track, queue) },
                                         isGuest = isGuest,
+                                        onPlayNext = { container.playbackController.playNext(it) },
+                                        onAddToQueue = { container.playbackController.addToQueue(it) },
+                                        onStartRadio = { container.playbackController.startTrackRadio(it) },
+                                        onOpenArtist = { pushDetail(DetailTarget.Artist(it)) },
+                                        onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },
                                     )
                                 } else {
                                     when (activeTab) {
@@ -325,16 +339,26 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             },
                                             isGuest = isGuest,
                                             onSignInClick = { showAuth = true },
-                                            onSeeMoreNewReleases = { activeDetail = DetailTarget.NewReleases },
+                                            onSeeMoreNewReleases = { pushDetail(DetailTarget.NewReleases) },
+                                            onSeeMorePopular = { pushDetail(DetailTarget.Popular) },
+                                            onPlayNext = { container.playbackController.playNext(it) },
+                                            onAddToQueue = { container.playbackController.addToQueue(it) },
+                                            onStartRadio = { container.playbackController.startTrackRadio(it) },
+                                            onOpenArtist = { pushDetail(DetailTarget.Artist(it)) },
+                                            onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },
                                         )
                                         MainTab.SEARCH -> SearchScreen(
                                             musicRepository = container.musicRepository,
                                             currentTrackId = currentTrackId,
                                             onPlayTrack = { track, queue -> container.playbackController.playTrack(track, queue) },
-                                            onOpenArtist = { activeDetail = DetailTarget.Artist(it) },
-                                            onOpenAlbum = { activeDetail = DetailTarget.Album(it) },
-                                            onOpenPlaylist = { activeDetail = DetailTarget.Playlist(it) },
+                                            onOpenArtist = { pushDetail(DetailTarget.Artist(it)) },
+                                            onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },
+                                            onOpenPlaylist = { pushDetail(DetailTarget.Playlist(it)) },
                                             userPreferences = container.userPreferences,
+                                            isGuest = isGuest,
+                                            onPlayNext = { container.playbackController.playNext(it) },
+                                            onAddToQueue = { container.playbackController.addToQueue(it) },
+                                            onStartRadio = { container.playbackController.startTrackRadio(it) },
                                         )
                                         MainTab.LIBRARY -> LibraryScreen(
                                             musicRepository = container.musicRepository,
@@ -342,9 +366,13 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             onPlayTrack = { track, queue -> container.playbackController.playTrack(track, queue) },
                                             isGuest = isGuest,
                                             onSignInClick = { showAuth = true },
-                                            onOpenPlaylist = { activeDetail = DetailTarget.Playlist(it) },
-                                            onOpenArtist = { activeDetail = DetailTarget.Artist(it) },
-                                            onOpenFavorites = { activeDetail = DetailTarget.Favorites },
+                                            onOpenPlaylist = { pushDetail(DetailTarget.Playlist(it)) },
+                                            onOpenArtist = { pushDetail(DetailTarget.Artist(it)) },
+                                            onOpenFavorites = { pushDetail(DetailTarget.Favorites) },
+                                            onPlayNext = { container.playbackController.playNext(it) },
+                                            onAddToQueue = { container.playbackController.addToQueue(it) },
+                                            onStartRadio = { container.playbackController.startTrackRadio(it) },
+                                            onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },
                                         )
                                     }
                                 }
@@ -441,7 +469,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                                         interactionSource = remember { MutableInteractionSource() },
                                                         indication = null,
                                                     ) {
-                                                        activeDetail = null
+                                                        detailStack = emptyList()
                                                         activeTab = tab
                                                     }
                                                     .padding(vertical = 8.dp),
@@ -489,8 +517,8 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                 onDismiss = { showPlayer = false },
                                 isGuest = isGuest,
                                 deviceSyncManager = container.deviceSyncManager,
-                                onOpenArtist = { id -> activeDetail = DetailTarget.Artist(id) },
-                                onOpenAlbum = { id -> activeDetail = DetailTarget.Album(id) },
+                                onOpenArtist = { id -> pushDetail(DetailTarget.Artist(id)) },
+                                onOpenAlbum = { id -> pushDetail(DetailTarget.Album(id)) },
                             )
                         }
                     }

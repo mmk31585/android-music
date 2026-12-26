@@ -157,6 +157,8 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val shuffleMode: ShuffleMode = ShuffleMode.OFF,
     val repeatMode: RepeatMode = RepeatMode.OFF,
+    val autoQueuedIds: Set<String> = emptySet(),
+    val autoplayEnabled: Boolean = true,
     val error: String? = null,
 ) {
     val progress: Float

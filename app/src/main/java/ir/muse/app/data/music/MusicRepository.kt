@@ -30,6 +30,7 @@ class MusicRepository(
     private val pendingLikeTrackIds = ConcurrentHashMap.newKeySet<String>()
     private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
     val likedTrackIds: StateFlow<Set<String>> = _likedTrackIds.asStateFlow()
+    @Volatile private var cachedHomeFeed: HomeFeed? = null
 
     /** Optional hook wired by DeviceSyncManager to broadcast like updates to sibling devices over WS. */
     @Volatile var onLikeChanged: ((trackId: String, liked: Boolean) -> Unit)? = null
@@ -46,6 +47,7 @@ class MusicRepository(
 
     fun clearSessionData() {
         _likedTrackIds.value = emptySet()
+        cachedHomeFeed = null
     }
     private fun isPresignedUrl(url: String): Boolean {
         val lower = url.lowercase()
@@ -137,7 +139,10 @@ class MusicRepository(
         return if (url.startsWith("/")) "$origin$url" else "$origin/$url"
     }
 
-    suspend fun getHomeFeed(isGuest: Boolean = false): Result<HomeFeed> = runCatching {
+    suspend fun getHomeFeed(isGuest: Boolean = false, forceRefresh: Boolean = false): Result<HomeFeed> = runCatching {
+        if (!forceRefresh) {
+            cachedHomeFeed?.let { return@runCatching it }
+        }
         coroutineScope {
             val featured = async {
                 runCatching {
@@ -206,8 +211,30 @@ class MusicRepository(
                 discoverWeekly = discover?.await().orEmpty(),
                 becauseYouListened = similarItems,
                 becauseSeedTitle = if (similarItems.isNotEmpty()) seedTrack?.title else null,
-            )
+            ).also { cachedHomeFeed = it }
         }
+    }
+
+    suspend fun getRandomTracks(limit: Int = 20): Result<List<Track>> = runCatching {
+        api.getRandomTracks(limit = limit).map { it.toDomain() }.distinctBy { it.id }
+    }
+
+    suspend fun recordPlayHistory(
+        trackId: String,
+        durationSeconds: Int,
+        completed: Boolean = false,
+        trackDurationMs: Long = 0L,
+    ): Result<Unit> = runCatching {
+        val resp = api.recordPlay(
+            RecordPlayBody(
+                trackId = trackId,
+                duration = durationSeconds.coerceAtLeast(0),
+                completed = completed,
+                trackDurationMs = trackDurationMs.coerceAtLeast(0L),
+            ),
+        )
+        if (!resp.isSuccessful) error("HTTP ${resp.code()}")
+        Unit
     }
 
     suspend fun getNewReleasesPage(limit: Int = 50, cursor: String? = null): Result<NewReleasesPage> = runCatching {

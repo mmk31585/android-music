@@ -216,8 +216,14 @@ private fun LockScreenPlayerScreen(
         state.positionMs
     }
 
-    val clockText = remember {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    var clockText by remember {
+        mutableStateOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+            kotlinx.coroutines.delay(15_000L)
+        }
     }
 
     LaunchedEffect(track.id) {

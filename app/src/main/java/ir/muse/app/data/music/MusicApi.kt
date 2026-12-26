@@ -161,6 +161,14 @@ data class ReorderPlaylistTrackBody(
     @SerialName("new_position") val newPosition: Int,
 )
 
+@Serializable
+data class RecordPlayBody(
+    @SerialName("track_id") val trackId: String,
+    val duration: Int,
+    val completed: Boolean = false,
+    @SerialName("track_duration_ms") val trackDurationMs: Long = 0L,
+)
+
 interface MusicApi {
     // Home discovery
     @GET("tracks/featured")
@@ -179,6 +187,16 @@ interface MusicApi {
     suspend fun getPopular(
         @Query("limit") limit: Int = 15,
     ): ApiEnvelope<List<TrackDto>>
+
+    @GET("tracks/random")
+    suspend fun getRandomTracks(
+        @Query("limit") limit: Int = 20,
+    ): List<TrackDto>
+
+    @POST("history/record")
+    suspend fun recordPlay(
+        @Body body: RecordPlayBody,
+    ): retrofit2.Response<Unit>
 
     @GET("home/recently-played")
     suspend fun getRecentlyPlayed(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>

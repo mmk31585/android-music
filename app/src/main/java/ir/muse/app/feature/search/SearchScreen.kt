@@ -62,6 +62,7 @@ import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
+import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.SearchResults
@@ -105,8 +106,25 @@ fun SearchScreen(
     onOpenAlbum: (String) -> Unit = {},
     onOpenPlaylist: (String) -> Unit = {},
     userPreferences: UserPreferencesStore? = null,
+    isGuest: Boolean = false,
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
+    onStartRadio: ((Track) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
+    actionTrack?.let { t ->
+        MuseTrackActionsSheet(
+            track = t,
+            onDismiss = { actionTrack = null },
+            isGuest = isGuest,
+            onPlayNext = onPlayNext?.let { cb -> { cb(t) } },
+            onAddToQueue = onAddToQueue?.let { cb -> { cb(t) } },
+            onStartRadio = onStartRadio?.let { cb -> { cb(t) } },
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+        )
+    }
     val recentSearches = if (userPreferences != null) {
         userPreferences.recentSearches.collectAsState(initial = emptyList()).value
     } else {
@@ -395,6 +413,7 @@ fun SearchScreen(
                                 MuseTrackRow(
                                     track = track,
                                     isActive = track.id == currentTrackId,
+                                    onMoreClick = { actionTrack = track },
                                     onClick = { onPlayTrack(track, genreTracks) },
                                     modifier = Modifier.padding(horizontal = 10.dp),
                                 )
@@ -408,6 +427,7 @@ fun SearchScreen(
                             MuseTrackRow(
                                 track = track,
                                 isActive = track.id == currentTrackId,
+                                onMoreClick = { actionTrack = track },
                                 onClick = { onPlayTrack(track, suggestedTracks) },
                                 modifier = Modifier.padding(horizontal = 10.dp),
                             )
@@ -513,6 +533,7 @@ fun SearchScreen(
                             MuseTrackRow(
                                 track = track,
                                 isActive = track.id == currentTrackId,
+                                onMoreClick = { actionTrack = track },
                                 onClick = { onPlayTrack(track, results.tracks) },
                                 modifier = Modifier.padding(horizontal = 10.dp),
                             )

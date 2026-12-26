@@ -57,6 +57,7 @@ import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
+import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackCard
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.core.designsystem.SaffronAmber
@@ -82,6 +83,12 @@ fun HomeScreen(
     isGuest: Boolean = false,
     onSignInClick: () -> Unit = onOpenProfile,
     onSeeMoreNewReleases: () -> Unit = {},
+    onSeeMorePopular: () -> Unit = {},
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onOpenArtist: ((String) -> Unit)? = null,
+    onOpenAlbum: ((String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val likedIds by musicRepository.likedTrackIds.collectAsState()
@@ -89,12 +96,27 @@ fun HomeScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    var selectedMood by remember { mutableStateOf("همه") }
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
     val colorScheme = MaterialTheme.colorScheme
+
+    actionTrack?.let { t ->
+        MuseTrackActionsSheet(
+            track = t,
+            onDismiss = { actionTrack = null },
+            isGuest = isGuest,
+            onPlayNext = onPlayNext?.let { cb -> { cb(t) } },
+            onAddToQueue = onAddToQueue?.let { cb -> { cb(t) } },
+            onStartRadio = onStartRadio?.let { cb -> { cb(t) } },
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+        )
+    }
 
     LaunchedEffect(reloadKey, isGuest) {
         loading = true
         error = null
-        musicRepository.getHomeFeed(isGuest = isGuest)
+        musicRepository.getHomeFeed(isGuest = isGuest, forceRefresh = reloadKey > 0)
             .onSuccess { feed = it }
             .onFailure { error = it.message ?: "خطا در دریافت صفحه خانه" }
         loading = false
@@ -158,6 +180,41 @@ fun HomeScreen(
                         .border(1.dp, colorScheme.outlineVariant, CircleShape),
                 ) {
                     Icon(Icons.Rounded.Person, contentDescription = "پروفایل", tint = colorScheme.onBackground)
+                }
+            }
+        }
+
+        // Quick Mood / Filter Chips
+        item {
+            val moodChips = remember(isGuest) {
+                buildList {
+                    add("همه")
+                    if (!isGuest) add("برای تو")
+                    add("پرانرژی")
+                    add("آرام و شبانه")
+                    add("تازه‌ها")
+                }
+            }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(moodChips, key = { "mood_$it" }) { chip ->
+                    val selected = selectedMood == chip
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh)
+                            .clickable { selectedMood = chip }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = chip,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -283,8 +340,14 @@ fun HomeScreen(
                 }
             }
 
-            if (data.popular.isNotEmpty()) {
-                item { MuseSectionHeader(title = "محبوب‌ترین‌ها") }
+            if (data.popular.isNotEmpty() && (selectedMood == "همه" || selectedMood == "پرانرژی")) {
+                item {
+                    MuseSectionHeader(
+                        title = "محبوب‌ترین‌ها",
+                        actionLabel = "مشاهده همه",
+                        onActionClick = onSeeMorePopular,
+                    )
+                }
                 items(data.popular.take(15), key = { "pop_${it.id}" }) { track ->
                     val isLiked = likedIds.contains(track.id)
                     MuseTrackRow(
@@ -294,6 +357,7 @@ fun HomeScreen(
                         onToggleLike = if (!isGuest) {
                             { scope.launch { musicRepository.toggleLikeTrack(track) } }
                         } else null,
+                        onMoreClick = { actionTrack = track },
                         onClick = { onPlayTrack(track, data.popular) },
                         modifier = Modifier.padding(horizontal = 10.dp),
                     )
@@ -376,7 +440,15 @@ fun HomeScreen(
                 }
             }
 
-            if (data.featured.isEmpty() && data.newReleases.isEmpty() && data.popular.isEmpty()) {
+            if (
+                data.forYou.isEmpty() &&
+                data.discoverWeekly.isEmpty() &&
+                data.becauseYouListened.isEmpty() &&
+                data.recentlyPlayed.isEmpty() &&
+                data.featured.isEmpty() &&
+                data.newReleases.isEmpty() &&
+                data.popular.isEmpty()
+            ) {
                 item {
                     MuseEmptyState(
                         title = "فعلاً محتوایی در این بخش نیست",

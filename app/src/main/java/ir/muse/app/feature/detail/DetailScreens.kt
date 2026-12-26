@@ -62,6 +62,7 @@ import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
 import ir.muse.app.core.designsystem.MuseShimmerBox
+import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.Track
@@ -72,6 +73,7 @@ sealed interface DetailTarget {
     data class Playlist(val id: String) : DetailTarget
     data object Favorites : DetailTarget
     data object NewReleases : DetailTarget
+    data object Popular : DetailTarget
 }
 
 @Composable
@@ -82,10 +84,28 @@ fun DetailScreen(
     onBack: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
     isGuest: Boolean = false,
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onOpenArtist: ((String) -> Unit)? = null,
+    onOpenAlbum: ((String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
     val likedIds by musicRepository.likedTrackIds.collectAsState()
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
+    actionTrack?.let { t ->
+        MuseTrackActionsSheet(
+            track = t,
+            onDismiss = { actionTrack = null },
+            isGuest = isGuest,
+            onPlayNext = onPlayNext?.let { cb -> { cb(t) } },
+            onAddToQueue = onAddToQueue?.let { cb -> { cb(t) } },
+            onStartRadio = onStartRadio?.let { cb -> { cb(t) } },
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+        )
+    }
     var title by remember(target) { mutableStateOf("") }
     var subtitle by remember(target) { mutableStateOf("") }
     var coverUrl by remember(target) { mutableStateOf<String?>(null) }
@@ -217,6 +237,17 @@ fun DetailScreen(
                         newReleasesCursor = page.nextCursor
                     }
                     .onFailure { error = it.message ?: "خطا در دریافت جدیدترین آهنگ‌ها" }
+            }
+
+            is DetailTarget.Popular -> {
+                title = "محبوب‌ترین‌ها"
+                coverUrl = null
+                musicRepository.getPopularTracks(limit = 50)
+                    .onSuccess { list ->
+                        tracks = list.distinctBy { it.id }
+                        subtitle = "${tracks.size} آهنگ محبوب"
+                    }
+                    .onFailure { error = it.message ?: "خطا در دریافت محبوب‌ترین آهنگ‌ها" }
             }
         }
         loading = false
@@ -443,6 +474,7 @@ fun DetailScreen(
                                 onToggleLike = if (!isGuest) {
                                     { scope.launch { musicRepository.toggleLikeTrack(track) } }
                                 } else null,
+                                onMoreClick = { actionTrack = track },
                                 onClick = { onPlayTrack(track, tracks) },
                                 trailing = if (target is DetailTarget.Playlist && !isGuest) {
                                     {

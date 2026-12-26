@@ -24,18 +24,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -232,14 +244,14 @@ fun MuseTrackCard(
         Spacer(Modifier.height(8.dp))
         Text(
             text = track.title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
             color = TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = track.artistName,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
             color = TextTertiary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -255,6 +267,8 @@ fun MuseTrackRow(
     trailing: (@Composable () -> Unit)? = null,
     isLiked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
+    onMoreClick: (() -> Unit)? = null,
+    subtitleBadge: String? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -266,29 +280,56 @@ fun MuseTrackRow(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MuseArtworkImage(
-            url = track.coverUrl,
-            contentDescription = track.title,
-            modifier = Modifier.size(52.dp),
-            shape = RoundedCornerShape(14.dp),
-        )
+        Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+            MuseArtworkImage(
+                url = track.coverUrl,
+                contentDescription = track.title,
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(14.dp),
+            )
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.Black.copy(alpha = 0.52f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MuseEqualizerIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
                 color = if (isActive) MaterialTheme.colorScheme.primary else TextPrimary,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = track.artistName,
-                style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = track.artistName,
+                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                    color = TextTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (!subtitleBadge.isNullOrBlank()) {
+                    Text(
+                        text = subtitleBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
         if (onToggleLike != null) {
             IconButton(
@@ -305,7 +346,7 @@ fun MuseTrackRow(
         }
         if (trailing != null) {
             trailing()
-        } else if (track.durationSeconds > 0) {
+        } else if (track.durationSeconds > 0 && onMoreClick == null) {
             Text(
                 text = formatDuration(track.durationSeconds * 1000L),
                 style = MaterialTheme.typography.labelSmall,
@@ -313,6 +354,201 @@ fun MuseTrackRow(
                 modifier = Modifier.padding(start = 4.dp),
             )
         }
+        if (onMoreClick != null) {
+            IconButton(
+                onClick = onMoreClick,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "گزینه‌های بیشتر",
+                    tint = TextTertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MuseEqualizerIndicator(color: Color) {
+    val transition = rememberInfiniteTransition(label = "eq")
+    val bar1 by transition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+        label = "b1",
+    )
+    val bar2 by transition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 0.25f,
+        animationSpec = infiniteRepeatable(tween(360, easing = LinearEasing), RepeatMode.Reverse),
+        label = "b2",
+    )
+    val bar3 by transition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(tween(480, easing = LinearEasing), RepeatMode.Reverse),
+        label = "b3",
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier.height(16.dp),
+    ) {
+        listOf(bar1, bar2, bar3).forEach { fraction ->
+            Box(
+                modifier = Modifier
+                    .width(3.5.dp)
+                    .height((16f * fraction).dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(color),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MuseTrackActionsSheet(
+    track: Track,
+    onDismiss: () -> Unit,
+    isGuest: Boolean = false,
+    onPlayNext: (() -> Unit)? = null,
+    onAddToQueue: (() -> Unit)? = null,
+    onStartRadio: (() -> Unit)? = null,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onOpenArtist: ((String) -> Unit)? = null,
+    onOpenAlbum: ((String) -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val colorScheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colorScheme.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(bottom = 12.dp),
+            ) {
+                MuseArtworkImage(
+                    url = track.coverUrl,
+                    contentDescription = track.title,
+                    modifier = Modifier.size(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
+                        color = colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = track.artistName,
+                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (onPlayNext != null) {
+                MuseActionSheetRow(Icons.AutoMirrored.Rounded.PlaylistPlay, "پخش بعدی") {
+                    onPlayNext()
+                    onDismiss()
+                }
+            }
+            if (onAddToQueue != null) {
+                MuseActionSheetRow(Icons.AutoMirrored.Rounded.QueueMusic, "افزودن به صف") {
+                    onAddToQueue()
+                    onDismiss()
+                }
+            }
+            if (onStartRadio != null) {
+                MuseActionSheetRow(Icons.Rounded.AutoAwesome, "رادیو این آهنگ") {
+                    onStartRadio()
+                    onDismiss()
+                }
+            }
+            if (!isGuest && onAddToPlaylist != null) {
+                MuseActionSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, "افزودن به پلی‌لیست") {
+                    onAddToPlaylist()
+                    onDismiss()
+                }
+            }
+            if (track.artistId.isNotBlank() && onOpenArtist != null) {
+                MuseActionSheetRow(Icons.Rounded.Person, "مشاهده هنرمند") {
+                    onDismiss()
+                    onOpenArtist(track.artistId)
+                }
+            }
+            if (track.albumId.isNotBlank() && onOpenAlbum != null) {
+                MuseActionSheetRow(Icons.Rounded.Album, "مشاهده آلبوم") {
+                    onDismiss()
+                    onOpenAlbum(track.albumId)
+                }
+            }
+            MuseActionSheetRow(Icons.Rounded.Share, "اشتراک‌گذاری") {
+                val shareText = buildString {
+                    append(track.title)
+                    if (track.artistName.isNotBlank()) {
+                        append(" — ")
+                        append(track.artistName)
+                    }
+                    append("\nhttps://music-frontend-umber-delta.vercel.app/tracks/${track.id}")
+                }
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                }
+                runCatching {
+                    context.startActivity(android.content.Intent.createChooser(intent, "اشتراک‌گذاری آهنگ"))
+                }
+                onDismiss()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MuseActionSheetRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

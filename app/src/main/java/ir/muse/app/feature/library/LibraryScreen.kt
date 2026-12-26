@@ -25,12 +25,14 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,6 +55,7 @@ import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
+import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.Artist
@@ -69,6 +72,7 @@ private enum class LibraryTab(val label: String) {
     RECENT("اخیراً"),
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     musicRepository: MusicRepository,
@@ -79,8 +83,25 @@ fun LibraryScreen(
     onOpenPlaylist: (String) -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
     onOpenFavorites: () -> Unit = {},
+    onPlayNext: ((Track) -> Unit)? = null,
+    onAddToQueue: ((Track) -> Unit)? = null,
+    onStartRadio: ((Track) -> Unit)? = null,
+    onOpenAlbum: ((String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var actionTrack by remember { mutableStateOf<Track?>(null) }
+    actionTrack?.let { t ->
+        MuseTrackActionsSheet(
+            track = t,
+            onDismiss = { actionTrack = null },
+            isGuest = isGuest,
+            onPlayNext = onPlayNext?.let { cb -> { cb(t) } },
+            onAddToQueue = onAddToQueue?.let { cb -> { cb(t) } },
+            onStartRadio = onStartRadio?.let { cb -> { cb(t) } },
+            onOpenArtist = onOpenArtist,
+            onOpenAlbum = onOpenAlbum,
+        )
+    }
     val colorScheme = MaterialTheme.colorScheme
     val likedIds by musicRepository.likedTrackIds.collectAsState()
     var activeTab by remember { mutableStateOf(LibraryTab.ALL) }
@@ -167,6 +188,11 @@ fun LibraryScreen(
         )
     }
 
+    PullToRefreshBox(
+        isRefreshing = loading && (playlists.isNotEmpty() || recentTracks.isNotEmpty() || artists.isNotEmpty()),
+        onRefresh = { if (!isGuest) reloadKey++ },
+        modifier = Modifier.fillMaxSize(),
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -330,6 +356,7 @@ fun LibraryScreen(
                                     isActive = track.id == currentTrackId,
                                     isLiked = likedIds.contains(track.id),
                                     onToggleLike = { scope.launch { musicRepository.toggleLikeTrack(track) } },
+                                    onMoreClick = { actionTrack = track },
                                     onClick = { onPlayTrack(track, recentTracks) },
                                     modifier = Modifier.padding(horizontal = 10.dp),
                                 )
@@ -397,6 +424,7 @@ fun LibraryScreen(
                                 isActive = track.id == currentTrackId,
                                 isLiked = likedIds.contains(track.id),
                                 onToggleLike = { scope.launch { musicRepository.toggleLikeTrack(track) } },
+                                onMoreClick = { actionTrack = track },
                                 onClick = { onPlayTrack(track, recentTracks) },
                                 modifier = Modifier.padding(horizontal = 10.dp),
                             )
@@ -405,6 +433,7 @@ fun LibraryScreen(
                 }
             }
         }
+    }
     }
 }
 

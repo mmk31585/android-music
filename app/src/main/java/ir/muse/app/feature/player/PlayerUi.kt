@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
@@ -52,7 +54,9 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Repeat
@@ -64,14 +68,21 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -252,6 +263,7 @@ fun MiniPlayerBar(
 
 private enum class PlayerTab { ARTWORK, LYRICS, QUEUE }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FullscreenPlayerScreen(
     state: PlaybackState,
@@ -320,6 +332,7 @@ fun FullscreenPlayerScreen(
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showShuffleDialog by remember { mutableStateOf(false) }
     var showRepeatDialog by remember { mutableStateOf(false) }
+    var showMoreSheet by remember { mutableStateOf(false) }
 
     if (showShuffleDialog) {
         val shuffleOptions = listOf(
@@ -508,13 +521,20 @@ fun FullscreenPlayerScreen(
         )
     }
 
-    LaunchedEffect(sleepTimerMinutes) {
-        val mins = sleepTimerMinutes ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(mins * 60_000L)
-        if (controller.state.value.isPlaying) {
-            controller.togglePlayPause()
+    LaunchedEffect(sleepTimerMinutes != null) {
+        while (true) {
+            val mins = sleepTimerMinutes ?: break
+            kotlinx.coroutines.delay(60_000L)
+            if (mins <= 1) {
+                if (controller.state.value.isPlaying) {
+                    controller.togglePlayPause()
+                }
+                sleepTimerMinutes = null
+                break
+            } else {
+                sleepTimerMinutes = mins - 1
+            }
         }
-        sleepTimerMinutes = null
     }
 
     if (showSleepDialog) {
@@ -675,7 +695,28 @@ fun FullscreenPlayerScreen(
                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "بستن", tint = colorScheme.onSurface, modifier = Modifier.size(26.dp))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("در حال پخش", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("در حال پخش", style = MaterialTheme.typography.labelLarge, color = colorScheme.onSurface, fontWeight = FontWeight.Bold)
+                    if (sleepTimerMinutes != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.18f))
+                                .clickable { showSleepDialog = true }
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "خواب: ${sleepTimerMinutes}د",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
                 if (!track.albumTitle.isNullOrBlank()) {
                     Text(
                         text = track.albumTitle,
@@ -985,6 +1026,23 @@ fun FullscreenPlayerScreen(
                                     }
                                 }
                             }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "پخش خودکار مشابه",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colorScheme.onSurfaceVariant,
+                                )
+                                Switch(
+                                    checked = state.autoplayEnabled,
+                                    onCheckedChange = { controller.setAutoplayEnabled(it) },
+                                )
+                            }
                             if (state.queue.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                     Text("صف پخش خالی است.", color = colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -999,6 +1057,7 @@ fun FullscreenPlayerScreen(
                                         MuseTrackRow(
                                             track = item,
                                             isActive = isCurrent,
+                                            subtitleBadge = if (item.id in state.autoQueuedIds) "پیشنهاد خودکار" else null,
                                             onClick = { controller.playFromQueueIndex(idx) },
                                             trailing = if (!isCurrent) {
                                                 {
@@ -1188,67 +1247,6 @@ fun FullscreenPlayerScreen(
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!isGuest && deviceSyncManager != null) {
-                    IconButton(
-                        onClick = { showDevicesDialog = true },
-                        modifier = Modifier.size(44.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Devices,
-                            contentDescription = "دستگاه‌های متصل",
-                            tint = colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = { showSleepDialog = true },
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Timer,
-                        contentDescription = "تایمر خواب",
-                        tint = if (sleepTimerMinutes != null) accent else colorScheme.onSurfaceVariant,
-                    )
-                }
-                val context = LocalContext.current
-                IconButton(
-                    onClick = {
-                        val shareText = buildString {
-                            append(track.title)
-                            if (track.artistName.isNotBlank()) {
-                                append(" — ")
-                                append(track.artistName)
-                            }
-                            append("\nhttps://music-frontend-umber-delta.vercel.app/tracks/${track.id}")
-                        }
-                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(android.content.Intent.EXTRA_TEXT, shareText)
-                        }
-                        runCatching {
-                            context.startActivity(android.content.Intent.createChooser(intent, "اشتراک‌گذاری آهنگ"))
-                        }
-                    },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = "اشتراک‌گذاری",
-                        tint = colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (!isGuest) {
-                    IconButton(
-                        onClick = { showAddToPlaylist = true },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = "افزودن به پلی‌لیست",
-                            tint = colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
                 if (!isGuest) {
                     IconButton(
                         onClick = {
@@ -1265,15 +1263,201 @@ fun FullscreenPlayerScreen(
                         )
                     }
                 }
+                IconButton(
+                    onClick = { showMoreSheet = true },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "گزینه‌های بیشتر",
+                        tint = colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (showMoreSheet) {
+            val moreContext = LocalContext.current
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { showMoreSheet = false },
+                sheetState = sheetState,
+                containerColor = colorScheme.surfaceContainerHigh,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                showMoreSheet = false
+                                controller.startTrackRadio(track)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colorScheme.onSurfaceVariant)
+                        Text("رادیو این آهنگ", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                    }
+                    if (!isGuest) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    showMoreSheet = false
+                                    showAddToPlaylist = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, tint = colorScheme.onSurfaceVariant)
+                            Text("افزودن به پلی‌لیست", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                showMoreSheet = false
+                                showSleepDialog = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Icon(Icons.Rounded.Timer, contentDescription = null, tint = if (sleepTimerMinutes != null) accent else colorScheme.onSurfaceVariant)
+                            Text("تایمر خواب", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                        }
+                        if (sleepTimerMinutes != null) {
+                            Text("${sleepTimerMinutes} دقیقه", style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (!isGuest && deviceSyncManager != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    showMoreSheet = false
+                                    showDevicesDialog = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Devices, contentDescription = null, tint = colorScheme.onSurfaceVariant)
+                            Text("دستگاه‌های متصل", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                        }
+                    }
+                    if (track.artistId.isNotBlank() && onOpenArtist != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    showMoreSheet = false
+                                    onDismiss()
+                                    onOpenArtist(track.artistId)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Person, contentDescription = null, tint = colorScheme.onSurfaceVariant)
+                            Text("مشاهده هنرمند", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                        }
+                    }
+                    if (track.albumId.isNotBlank() && onOpenAlbum != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    showMoreSheet = false
+                                    onDismiss()
+                                    onOpenAlbum(track.albumId)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Icon(Icons.Rounded.Album, contentDescription = null, tint = colorScheme.onSurfaceVariant)
+                            Text("مشاهده آلبوم", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                showMoreSheet = false
+                                val shareText = buildString {
+                                    append(track.title)
+                                    if (track.artistName.isNotBlank()) {
+                                        append(" — ")
+                                        append(track.artistName)
+                                    }
+                                    append("\nhttps://music-frontend-umber-delta.vercel.app/tracks/${track.id}")
+                                }
+                                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(android.content.Intent.EXTRA_TEXT, shareText)
+                                }
+                                runCatching {
+                                    moreContext.startActivity(android.content.Intent.createChooser(intent, "اشتراک‌گذاری آهنگ"))
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = colorScheme.onSurfaceVariant)
+                        Text("اشتراک‌گذاری", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onSurface)
+                    }
+                }
             }
         }
 
         Spacer(Modifier.height(12.dp))
 
-        // Sleek web-style thin seekbar + transport controls kept strictly LTR
+        // SoundCloud-style waveform scrubber + transport controls kept strictly LTR
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                val trackHeight = if (isDragging) 9.dp else 6.dp
+                val waveformBars = remember(track.id) {
+                    val rng = java.util.Random(track.id.hashCode().toLong())
+                    FloatArray(44) { 0.24f + rng.nextFloat() * 0.76f }
+                }
+                if (isDragging) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                text = formatDuration(displayedPositionMs),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = accent,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1306,33 +1490,31 @@ fun FullscreenPlayerScreen(
                                 },
                             )
                         },
-                    contentAlignment = Alignment.CenterStart,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    val widthPx = constraints.maxWidth.toFloat()
-                    Box(
+                    val inactiveBarColor = Color.White.copy(alpha = 0.20f)
+                    Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(trackHeight)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f)),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(displayedProgress)
-                            .height(trackHeight)
-                            .clip(CircleShape)
-                            .background(accent),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(start = with(androidx.compose.ui.platform.LocalDensity.current) {
-                                ((displayedProgress * widthPx).toDp() - if (isDragging) 11.dp else 8.dp).coerceAtLeast(0.dp)
-                            })
-                            .size(if (isDragging) 22.dp else 16.dp)
-                            .clip(CircleShape)
-                            .background(accent)
-                            .border(2.5.dp, colorScheme.background, CircleShape),
-                    )
+                            .height(36.dp),
+                    ) {
+                        val count = waveformBars.size
+                        val slotWidth = size.width / count
+                        val barWidth = (slotWidth * 0.62f).coerceAtLeast(2f)
+                        val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                        for (i in 0 until count) {
+                            val barProgress = (i + 0.5f) / count
+                            val barHeight = (size.height * waveformBars[i]).coerceAtLeast(4f)
+                            val x = i * slotWidth + (slotWidth - barWidth) / 2f
+                            val y = (size.height - barHeight) / 2f
+                            drawRoundRect(
+                                color = if (barProgress <= displayedProgress) accent else inactiveBarColor,
+                                topLeft = Offset(x, y),
+                                size = Size(barWidth, barHeight),
+                                cornerRadius = radius,
+                            )
+                        }
+                    }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
