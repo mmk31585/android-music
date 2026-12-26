@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,11 +34,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,17 +79,22 @@ fun HomeScreen(
     currentTrackId: String?,
     onPlayTrack: (Track, List<Track>) -> Unit,
     onOpenProfile: () -> Unit,
+    isGuest: Boolean = false,
+    onSignInClick: () -> Unit = onOpenProfile,
+    onSeeMoreNewReleases: () -> Unit = {},
 ) {
+    val scope = rememberCoroutineScope()
+    val likedIds by musicRepository.likedTrackIds.collectAsState()
     var feed by remember { mutableStateOf<HomeFeed?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
     val colorScheme = MaterialTheme.colorScheme
 
-    LaunchedEffect(reloadKey) {
+    LaunchedEffect(reloadKey, isGuest) {
         loading = true
         error = null
-        musicRepository.getHomeFeed()
+        musicRepository.getHomeFeed(isGuest = isGuest)
             .onSuccess { feed = it }
             .onFailure { error = it.message ?: "خطا در دریافت صفحه خانه" }
         loading = false
@@ -253,7 +263,11 @@ fun HomeScreen(
             if (data.newReleases.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MuseSectionHeader(title = "جدیدترین‌ها")
+                        MuseSectionHeader(
+                            title = "جدیدترین‌ها",
+                            actionLabel = "مشاهده همه",
+                            onActionClick = onSeeMoreNewReleases,
+                        )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -271,10 +285,15 @@ fun HomeScreen(
 
             if (data.popular.isNotEmpty()) {
                 item { MuseSectionHeader(title = "محبوب‌ترین‌ها") }
-                items(data.popular.take(12), key = { "pop_${it.id}" }) { track ->
+                items(data.popular.take(15), key = { "pop_${it.id}" }) { track ->
+                    val isLiked = likedIds.contains(track.id)
                     MuseTrackRow(
                         track = track,
                         isActive = track.id == currentTrackId,
+                        isLiked = isLiked,
+                        onToggleLike = if (!isGuest) {
+                            { scope.launch { musicRepository.toggleLikeTrack(track) } }
+                        } else null,
                         onClick = { onPlayTrack(track, data.popular) },
                         modifier = Modifier.padding(horizontal = 10.dp),
                     )
@@ -295,6 +314,63 @@ fun HomeScreen(
                                     onClick = { onPlayTrack(track, data.recentlyPlayed) },
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            if (isGuest) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        colorScheme.primary.copy(alpha = 0.14f),
+                                        colorScheme.surfaceContainer,
+                                        SaffronAmber.copy(alpha = 0.08f),
+                                    ),
+                                ),
+                            )
+                            .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = "تجربه شخصی در میوز",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            text = "وارد حساب شو تا آهنگ‌های مورد علاقه‌ات را ذخیره کنی، پلی‌لیست بسازی و پیشنهادهای مخصوص خودت را دریافت کنی.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = onSignInClick,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colorScheme.primary,
+                                contentColor = colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                        ) {
+                            Text("ورود / ثبت‌نام", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

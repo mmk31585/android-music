@@ -17,6 +17,25 @@ data class PagedTracksDto(
 )
 
 @Serializable
+data class NewReleasesPageDto(
+    val items: List<TrackDto> = emptyList(),
+    @SerialName("has_more") val hasMore: Boolean = false,
+    @SerialName("next_cursor") val nextCursor: String? = null,
+)
+
+@Serializable
+data class FeaturedItemDto(
+    val card: TrackDto? = null,
+)
+
+@Serializable
+data class FeaturedListDto(
+    val items: List<FeaturedItemDto> = emptyList(),
+    @SerialName("has_more") val hasMore: Boolean = false,
+    @SerialName("next_cursor") val nextCursor: String? = null,
+)
+
+@Serializable
 data class TrackArtistDto(
     @SerialName("artist_id") val artistIdSnake: String? = null,
     val id: String? = null,
@@ -145,13 +164,21 @@ data class ReorderPlaylistTrackBody(
 interface MusicApi {
     // Home discovery
     @GET("tracks/featured")
-    suspend fun getFeatured(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+    suspend fun getFeatured(
+        @Query("limit") limit: Int = 10,
+        @Query("cursor") cursor: String? = null,
+    ): ApiEnvelope<FeaturedListDto>
 
     @GET("tracks/new-releases")
-    suspend fun getNewReleases(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+    suspend fun getNewReleases(
+        @Query("limit") limit: Int = 15,
+        @Query("cursor") cursor: String? = null,
+    ): ApiEnvelope<NewReleasesPageDto>
 
     @GET("tracks/popular")
-    suspend fun getPopular(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+    suspend fun getPopular(
+        @Query("limit") limit: Int = 15,
+    ): ApiEnvelope<List<TrackDto>>
 
     @GET("home/recently-played")
     suspend fun getRecentlyPlayed(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>

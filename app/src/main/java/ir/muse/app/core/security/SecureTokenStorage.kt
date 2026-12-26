@@ -9,8 +9,11 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -29,10 +32,19 @@ class SecureTokenStorage(private val context: Context) {
     private val accessKey = stringPreferencesKey("enc_access_token")
     private val refreshKey = stringPreferencesKey("enc_refresh_token")
     private val deviceIdKey = stringPreferencesKey("device_id")
+    private val cachedUserKey = stringPreferencesKey("enc_cached_user")
 
     private val keyAlias = "muse_auth_aes_key"
+    private val keyLock = Any()
+    private val mutex = Mutex()
 
-    private fun getOrCreateKey(): SecretKey {
+    @Volatile private var memAccessToken: String? = null
+    @Volatile private var memRefreshToken: String? = null
+    @Volatile private var memDeviceId: String? = null
+    @Volatile private var memUserJson: String? = null
+    @Volatile private var cacheLoaded: Boolean = false
+
+    private fun getOrCreateKey(): SecretKey = synchronized(keyLock) {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val existing = ks.getKey(keyAlias, null) as? SecretKey
         if (existing != null) return existing
@@ -47,12 +59,19 @@ class SecureTokenStorage(private val context: Context) {
             .setKeySize(256)
             .build()
         generator.init(spec)
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private fun encrypt(plainText: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        try {
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            synchronized(keyLock) {
+                runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(keyAlias) } }
+            }
+            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        }
         val iv = cipher.iv
         val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
         val ivB64 = Base64.encodeToString(iv, Base64.NO_WRAP)
@@ -73,42 +92,77 @@ class SecureTokenStorage(private val context: Context) {
         }.getOrNull()
     }
 
-    suspend fun saveTokens(accessToken: String, refreshToken: String) {
+    private suspend fun ensureLoadedLocked() {
+        if (cacheLoaded) return
+        val prefs = context.secureAuthStore.data.first()
+        memAccessToken = decrypt(prefs[accessKey])
+        memRefreshToken = decrypt(prefs[refreshKey])
+        memDeviceId = prefs[deviceIdKey]
+        memUserJson = decrypt(prefs[cachedUserKey])
+        cacheLoaded = true
+    }
+
+    suspend fun saveTokens(accessToken: String, refreshToken: String) = mutex.withLock {
+        ensureLoadedLocked()
+        val encAccess = encrypt(accessToken)
+        val encRefresh = encrypt(refreshToken)
         context.secureAuthStore.edit { prefs ->
-            prefs[accessKey] = encrypt(accessToken)
-            prefs[refreshKey] = encrypt(refreshToken)
+            prefs[accessKey] = encAccess
+            prefs[refreshKey] = encRefresh
         }
+        memAccessToken = accessToken
+        memRefreshToken = refreshToken
     }
 
-    suspend fun getAccessToken(): String? {
-        val prefs = context.secureAuthStore.data.first()
-        return decrypt(prefs[accessKey])
+    suspend fun getAccessToken(): String? = mutex.withLock {
+        ensureLoadedLocked()
+        memAccessToken
     }
 
-    suspend fun getRefreshToken(): String? {
-        val prefs = context.secureAuthStore.data.first()
-        return decrypt(prefs[refreshKey])
+    suspend fun getRefreshToken(): String? = mutex.withLock {
+        ensureLoadedLocked()
+        memRefreshToken
     }
 
-    fun getAccessTokenBlocking(): String? = runBlocking { getAccessToken() }
+    fun getAccessTokenBlocking(): String? = if (cacheLoaded) memAccessToken else runBlocking { getAccessToken() }
 
-    fun getRefreshTokenBlocking(): String? = runBlocking { getRefreshToken() }
+    fun getRefreshTokenBlocking(): String? = if (cacheLoaded) memRefreshToken else runBlocking { getRefreshToken() }
 
-    suspend fun getOrCreateDeviceId(): String {
-        val prefs = context.secureAuthStore.data.first()
-        val existing = prefs[deviceIdKey]
+    suspend fun saveUserJson(userJson: String) = mutex.withLock {
+        ensureLoadedLocked()
+        val encUser = encrypt(userJson)
+        context.secureAuthStore.edit { prefs ->
+            prefs[cachedUserKey] = encUser
+        }
+        memUserJson = userJson
+    }
+
+    suspend fun getUserJson(): String? = mutex.withLock {
+        ensureLoadedLocked()
+        memUserJson
+    }
+
+    suspend fun getOrCreateDeviceId(): String = mutex.withLock {
+        ensureLoadedLocked()
+        val existing = memDeviceId
         if (!existing.isNullOrBlank()) return existing
         val created = "android_${UUID.randomUUID()}"
         context.secureAuthStore.edit { it[deviceIdKey] = created }
-        return created
+        memDeviceId = created
+        created
     }
 
-    fun getDeviceIdBlocking(): String = runBlocking { getOrCreateDeviceId() }
+    fun getDeviceIdBlocking(): String = memDeviceId ?: runBlocking { getOrCreateDeviceId() }
 
-    suspend fun clearTokens() {
+    suspend fun clearTokens() = mutex.withLock {
         context.secureAuthStore.edit { prefs ->
             prefs.remove(accessKey)
             prefs.remove(refreshKey)
+            prefs.remove(cachedUserKey)
         }
+        memAccessToken = null
+        memRefreshToken = null
+        memUserJson = null
+        cacheLoaded = true
     }
 }

@@ -161,6 +161,6 @@ class AppContainer(context: Context) {
     )
 
     init {
-        authRepository = AuthRepository(authApi, tokenStorage)
+        authRepository = AuthRepository(authApi, tokenStorage, json)
     }
 }

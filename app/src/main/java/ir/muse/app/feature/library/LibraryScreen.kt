@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -31,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,12 +43,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
+import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.data.music.MusicRepository
@@ -57,10 +63,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private enum class LibraryTab(val label: String) {
-    LIKED("لایک‌شده‌ها"),
-    RECENT("اخیراً"),
+    ALL("همه"),
     PLAYLISTS("پلی‌لیست‌ها"),
     ARTISTS("هنرمندان"),
+    RECENT("اخیراً"),
 }
 
 @Composable
@@ -72,11 +78,12 @@ fun LibraryScreen(
     onSignInClick: (() -> Unit)? = null,
     onOpenPlaylist: (String) -> Unit = {},
     onOpenArtist: (String) -> Unit = {},
+    onOpenFavorites: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
-    var activeTab by remember { mutableStateOf(LibraryTab.LIKED) }
-    var likedTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    val likedIds by musicRepository.likedTrackIds.collectAsState()
+    var activeTab by remember { mutableStateOf(LibraryTab.ALL) }
     var recentTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
@@ -89,7 +96,6 @@ fun LibraryScreen(
 
     LaunchedEffect(isGuest, reloadKey) {
         if (isGuest) {
-            likedTracks = emptyList()
             recentTracks = emptyList()
             playlists = emptyList()
             artists = emptyList()
@@ -106,8 +112,6 @@ fun LibraryScreen(
             val arDeferred = async { musicRepository.getFollowedArtists() }
             listOf(likesDeferred.await(), recentDeferred.await(), plDeferred.await(), arDeferred.await())
         }
-        @Suppress("UNCHECKED_CAST")
-        (likesRes as Result<List<Track>>).onSuccess { likedTracks = it }
         @Suppress("UNCHECKED_CAST")
         (recentRes as Result<List<Track>>).onSuccess { recentTracks = it }
         @Suppress("UNCHECKED_CAST")
@@ -145,7 +149,6 @@ fun LibraryScreen(
                                 playlists = listOf(it) + playlists
                                 newPlaylistName = ""
                                 showCreateDialog = false
-                                activeTab = LibraryTab.PLAYLISTS
                             }
                             creating = false
                         }
@@ -227,7 +230,6 @@ fun LibraryScreen(
                 }
             }
         } else {
-            // Horizontally scrollable pill tabs
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -236,10 +238,10 @@ fun LibraryScreen(
                 items(LibraryTab.entries) { tab ->
                     val selected = tab == activeTab
                     val count = when (tab) {
-                        LibraryTab.LIKED -> likedTracks.size
-                        LibraryTab.RECENT -> recentTracks.size
-                        LibraryTab.PLAYLISTS -> playlists.size
+                        LibraryTab.ALL -> 0
+                        LibraryTab.PLAYLISTS -> playlists.size + 1 // +1 for Favorites playlist
                         LibraryTab.ARTISTS -> artists.size
+                        LibraryTab.RECENT -> recentTracks.size
                     }
                     Row(
                         modifier = Modifier
@@ -282,25 +284,78 @@ fun LibraryScreen(
                     MuseErrorState(message = error!!, onRetry = { reloadKey++ })
                 }
 
-                activeTab == LibraryTab.LIKED && likedTracks.isEmpty() -> {
-                    MuseEmptyState(
-                        title = "آهنگ لایک‌شده‌ای نداری",
-                        subtitle = "آهنگ‌های مورد علاقه‌ات را لایک کن تا اینجا نمایش داده شوند",
-                    )
+                activeTab == LibraryTab.ALL -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item {
+                            MuseSectionHeader(title = "پلی‌لیست‌ها")
+                        }
+                        // Pinned Favorites playlist (liked tracks live here as a playlist, not a separate panel)
+                        item(key = "favorites_playlist") {
+                            FavoritesPlaylistRow(
+                                count = likedIds.size,
+                                onClick = onOpenFavorites,
+                            )
+                        }
+                        items(playlists, key = { "pl_${it.id}" }) { pl ->
+                            PlaylistRowItem(
+                                playlist = pl,
+                                onClick = { onOpenPlaylist(pl.id) },
+                            )
+                        }
+
+                        if (artists.isNotEmpty()) {
+                            item {
+                                Spacer(Modifier.height(8.dp))
+                                MuseSectionHeader(title = "هنرمندان دنبال‌شده")
+                            }
+                            items(artists, key = { "ar_${it.id}" }) { artist ->
+                                ArtistRowItem(
+                                    artist = artist,
+                                    onClick = { onOpenArtist(artist.id) },
+                                )
+                            }
+                        }
+
+                        if (recentTracks.isNotEmpty()) {
+                            item {
+                                Spacer(Modifier.height(8.dp))
+                                MuseSectionHeader(title = "اخیراً شنیده‌شده")
+                            }
+                            items(recentTracks.take(10), key = { "rec_${it.id}" }) { track ->
+                                MuseTrackRow(
+                                    track = track,
+                                    isActive = track.id == currentTrackId,
+                                    isLiked = likedIds.contains(track.id),
+                                    onToggleLike = { scope.launch { musicRepository.toggleLikeTrack(track) } },
+                                    onClick = { onPlayTrack(track, recentTracks) },
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                )
+                            }
+                        }
+                    }
                 }
 
-                activeTab == LibraryTab.RECENT && recentTracks.isEmpty() -> {
-                    MuseEmptyState(
-                        title = "هنوز آهنگی پخش نکرده‌ای",
-                        subtitle = "آهنگ‌هایی که اخیراً گوش دادی اینجا نمایش داده می‌شوند",
-                    )
-                }
-
-                activeTab == LibraryTab.PLAYLISTS && playlists.isEmpty() -> {
-                    MuseEmptyState(
-                        title = "هنوز پلی‌لیستی نساخته‌ای",
-                        subtitle = "با دکمه + اولین پلی‌لیست خودت را بساز",
-                    )
+                activeTab == LibraryTab.PLAYLISTS -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        item(key = "favorites_playlist_tab") {
+                            FavoritesPlaylistRow(
+                                count = likedIds.size,
+                                onClick = onOpenFavorites,
+                            )
+                        }
+                        items(playlists, key = { it.id }) { pl ->
+                            PlaylistRowItem(
+                                playlist = pl,
+                                onClick = { onOpenPlaylist(pl.id) },
+                            )
+                        }
+                    }
                 }
 
                 activeTab == LibraryTab.ARTISTS && artists.isEmpty() -> {
@@ -316,46 +371,22 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(artists, key = { it.id }) { artist ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenArtist(artist.id) }
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MuseArtworkImage(
-                                    url = artist.imageUrl,
-                                    contentDescription = artist.name,
-                                    modifier = Modifier.size(54.dp),
-                                    shape = CircleShape,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(artist.name, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${artist.followersCount} دنبال‌کننده", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                activeTab == LibraryTab.LIKED -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        items(likedTracks, key = { it.id }) { track ->
-                            MuseTrackRow(
-                                track = track,
-                                isActive = track.id == currentTrackId,
-                                onClick = { onPlayTrack(track, likedTracks) },
-                                modifier = Modifier.padding(horizontal = 10.dp),
+                            ArtistRowItem(
+                                artist = artist,
+                                onClick = { onOpenArtist(artist.id) },
                             )
                         }
                     }
                 }
 
-                activeTab == LibraryTab.RECENT -> {
+                activeTab == LibraryTab.RECENT && recentTracks.isEmpty() -> {
+                    MuseEmptyState(
+                        title = "هنوز آهنگی پخش نکرده‌ای",
+                        subtitle = "آهنگ‌هایی که اخیراً گوش دادی اینجا نمایش داده می‌شوند",
+                    )
+                }
+
+                else -> {
                     LazyColumn(
                         contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -364,42 +395,143 @@ fun LibraryScreen(
                             MuseTrackRow(
                                 track = track,
                                 isActive = track.id == currentTrackId,
+                                isLiked = likedIds.contains(track.id),
+                                onToggleLike = { scope.launch { musicRepository.toggleLikeTrack(track) } },
                                 onClick = { onPlayTrack(track, recentTracks) },
                                 modifier = Modifier.padding(horizontal = 10.dp),
                             )
                         }
                     }
                 }
-
-                else -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(playlists, key = { it.id }) { pl ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenPlaylist(pl.id) }
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MuseArtworkImage(
-                                    url = pl.coverUrl,
-                                    contentDescription = pl.name,
-                                    modifier = Modifier.size(54.dp),
-                                    shape = MaterialTheme.shapes.large,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(pl.name, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
-                                }
-                            }
-                        }
-                    }
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun FavoritesPlaylistRow(
+    count: Int,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(MaterialTheme.shapes.large)
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF14B8A6),
+                            Color(0xFF10B981),
+                            Color(0xFFF59E0B),
+                        ),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = "آهنگ‌های پسندیده",
+                tint = Color(0xFF042F2E),
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "آهنگ‌های پسندیده",
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "پلی‌لیست علاقه‌مندی‌ها • $count آهنگ",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistRowItem(
+    playlist: Playlist,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MuseArtworkImage(
+            url = playlist.coverUrl,
+            contentDescription = playlist.name,
+            modifier = Modifier.size(54.dp),
+            shape = MaterialTheme.shapes.large,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = playlist.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${playlist.trackCount} آهنگ",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtistRowItem(
+    artist: Artist,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MuseArtworkImage(
+            url = artist.imageUrl,
+            contentDescription = artist.name,
+            modifier = Modifier.size(54.dp),
+            shape = CircleShape,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "${artist.followersCount} دنبال‌کننده",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

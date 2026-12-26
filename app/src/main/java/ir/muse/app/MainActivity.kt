@@ -200,6 +200,10 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
             launch { container.musicRepository.getLikedTracks() }
         } else if (authState is AuthState.Unauthenticated) {
             container.deviceSyncManager.stop()
+            container.musicRepository.clearSessionData()
+            if (activeDetail is DetailTarget.Favorites || activeDetail is DetailTarget.Playlist) {
+                activeDetail = null
+            }
         }
     }
 
@@ -319,6 +323,9 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             onOpenProfile = {
                                                 if (isGuest) showAuth = true else showProfile = true
                                             },
+                                            isGuest = isGuest,
+                                            onSignInClick = { showAuth = true },
+                                            onSeeMoreNewReleases = { activeDetail = DetailTarget.NewReleases },
                                         )
                                         MainTab.SEARCH -> SearchScreen(
                                             musicRepository = container.musicRepository,
@@ -337,6 +344,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             onSignInClick = { showAuth = true },
                                             onOpenPlaylist = { activeDetail = DetailTarget.Playlist(it) },
                                             onOpenArtist = { activeDetail = DetailTarget.Artist(it) },
+                                            onOpenFavorites = { activeDetail = DetailTarget.Favorites },
                                         )
                                     }
                                 }
@@ -386,7 +394,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             onToggleLike = if (!isGuest) {
                                                 {
                                                     miniState.currentTrack?.let { t ->
-                                                        appScope.launch { container.musicRepository.toggleLikeTrack(t.copy(isLiked = miniLiked)) }
+                                                        appScope.launch { container.musicRepository.toggleLikeTrack(t) }
                                                     }
                                                 }
                                             } else null,

@@ -38,8 +38,7 @@ class AuthInterceptor(
 
 @Serializable
 private data class RefreshRequestDto(
-    @SerialName("refresh_token") val refreshToken: String,
-    @SerialName("device_id") val deviceId: String,
+    @SerialName("refreshToken") val refreshToken: String,
 )
 
 @Serializable
@@ -90,7 +89,6 @@ class TokenRefreshAuthenticator(
                 RefreshRequestDto.serializer(),
                 RefreshRequestDto(
                     refreshToken = refreshToken,
-                    deviceId = tokenStorage.getDeviceIdBlocking(),
                 ),
             )
             val refreshUrl = "${baseUrl.trimEnd('/')}/auth/refresh"
@@ -104,8 +102,12 @@ class TokenRefreshAuthenticator(
 
             refreshResp.use { resp ->
                 if (!resp.isSuccessful) {
-                    runBlocking { tokenStorage.clearTokens() }
-                    onSessionExpired()
+                    // Only invalidate the persisted session on explicit auth/validation rejection.
+                    // Transient 5xx / gateway / rate-limit errors must NOT log the user out.
+                    if (resp.code == 401 || resp.code == 403 || resp.code == 400 || resp.code == 422) {
+                        runBlocking { tokenStorage.clearTokens() }
+                        onSessionExpired()
+                    }
                     return null
                 }
                 val raw = resp.body?.string() ?: return null

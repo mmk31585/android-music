@@ -16,15 +16,37 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
 
+data class NewReleasesPage(
+    val items: List<Track>,
+    val hasMore: Boolean,
+    val nextCursor: String?,
+)
+
 class MusicRepository(
     private val api: MusicApi,
     private val apiBaseUrl: String,
 ) {
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
+    private val pendingLikeTrackIds = ConcurrentHashMap.newKeySet<String>()
     private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
     val likedTrackIds: StateFlow<Set<String>> = _likedTrackIds.asStateFlow()
 
+    /** Optional hook wired by DeviceSyncManager to broadcast like updates to sibling devices over WS. */
+    @Volatile var onLikeChanged: ((trackId: String, liked: Boolean) -> Unit)? = null
+
+    fun applyRemoteLikeUpdate(trackId: String, liked: Boolean) {
+        _likedTrackIds.value = if (liked) {
+            _likedTrackIds.value + trackId
+        } else {
+            _likedTrackIds.value - trackId
+        }
+    }
+
     fun isTrackLiked(trackId: String): Boolean = _likedTrackIds.value.contains(trackId)
+
+    fun clearSessionData() {
+        _likedTrackIds.value = emptySet()
+    }
     private fun isPresignedUrl(url: String): Boolean {
         val lower = url.lowercase()
         return lower.contains("x-amz-expires=") ||
@@ -115,15 +137,45 @@ class MusicRepository(
         return if (url.startsWith("/")) "$origin$url" else "$origin/$url"
     }
 
-    suspend fun getHomeFeed(): Result<HomeFeed> = runCatching {
+    suspend fun getHomeFeed(isGuest: Boolean = false): Result<HomeFeed> = runCatching {
         coroutineScope {
-            val featured = async { runCatching { api.getFeatured().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
-            val newReleases = async { runCatching { api.getNewReleases().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
-            val popular = async { runCatching { api.getPopular().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
-            val recent = async { runCatching { api.getRecentlyPlayed().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
-            val forYou = async { runCatching { api.getForYou().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
-            val discover = async { runCatching { api.getDiscoverWeekly().data?.tracks.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
-            val recentItems = recent.await()
+            val featured = async {
+                runCatching {
+                    api.getFeatured(limit = 10).data?.items.orEmpty()
+                        .mapNotNull { it.card?.toDomain() }
+                        .distinctBy { it.id }
+                }.getOrDefault(emptyList())
+            }
+            val newReleases = async {
+                runCatching {
+                    api.getNewReleases(limit = 30).data?.items.orEmpty()
+                        .map { it.toDomain() }
+                        .distinctBy { it.id }
+                }.getOrDefault(emptyList())
+            }
+            val popular = async {
+                runCatching {
+                    api.getPopular(limit = 20).data.orEmpty()
+                        .map { it.toDomain() }
+                        .distinctBy { it.id }
+                }.getOrDefault(emptyList())
+            }
+            val recent = if (!isGuest) {
+                async { runCatching { api.getRecentlyPlayed().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
+            } else {
+                null
+            }
+            val forYou = if (!isGuest) {
+                async { runCatching { api.getForYou().data?.items.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
+            } else {
+                null
+            }
+            val discover = if (!isGuest) {
+                async { runCatching { api.getDiscoverWeekly().data?.tracks.orEmpty().map { it.toDomain() } }.getOrDefault(emptyList()) }
+            } else {
+                null
+            }
+            val recentItems = recent?.await().orEmpty()
             val popularItems = popular.await()
             val seedTrack = recentItems.firstOrNull() ?: popularItems.firstOrNull()
             val similarItems = if (seedTrack != null) {
@@ -131,6 +183,7 @@ class MusicRepository(
                     api.getSimilarTracks(seedTrack.id).data?.items.orEmpty()
                         .filter { it.id != seedTrack.id }
                         .map { it.toDomain() }
+                        .distinctBy { it.id }
                 }.getOrDefault(emptyList())
             } else {
                 emptyList()
@@ -140,12 +193,33 @@ class MusicRepository(
                 newReleases = newReleases.await(),
                 popular = popularItems,
                 recentlyPlayed = recentItems,
-                forYou = forYou.await(),
-                discoverWeekly = discover.await(),
+                forYou = forYou?.await().orEmpty(),
+                discoverWeekly = discover?.await().orEmpty(),
                 becauseYouListened = similarItems,
                 becauseSeedTitle = if (similarItems.isNotEmpty()) seedTrack?.title else null,
             )
         }
+    }
+
+    suspend fun getNewReleasesPage(limit: Int = 50, cursor: String? = null): Result<NewReleasesPage> = runCatching {
+        val data = api.getNewReleases(limit = limit, cursor = cursor).data
+        val items = data?.items.orEmpty().map { it.toDomain() }.distinctBy { it.id }
+        NewReleasesPage(
+            items = items,
+            hasMore = data?.hasMore == true && !data.nextCursor.isNullOrBlank(),
+            nextCursor = data?.nextCursor,
+        )
+    }
+
+    suspend fun getSimilarTracks(trackId: String, limit: Int = 20): Result<List<Track>> = runCatching {
+        api.getSimilarTracks(trackId = trackId, limit = limit).data?.items.orEmpty()
+            .filter { it.id != trackId }
+            .map { it.toDomain() }
+            .distinctBy { it.id }
+    }
+
+    suspend fun getPopularTracks(limit: Int = 30): Result<List<Track>> = runCatching {
+        api.getPopular(limit = limit).data.orEmpty().map { it.toDomain() }.distinctBy { it.id }
     }
 
     suspend fun resolvePlaybackTrack(trackId: String): Result<Track> = runCatching {
@@ -233,27 +307,36 @@ class MusicRepository(
     }
 
     suspend fun toggleLikeTrack(track: Track): Result<Boolean> {
-        val currentlyLiked = _likedTrackIds.value.contains(track.id) || track.isLiked
+        if (!pendingLikeTrackIds.add(track.id)) {
+            return Result.success(_likedTrackIds.value.contains(track.id))
+        }
+        val currentlyLiked = _likedTrackIds.value.contains(track.id)
         val nextLiked = !currentlyLiked
         _likedTrackIds.value = if (nextLiked) {
             _likedTrackIds.value + track.id
         } else {
             _likedTrackIds.value - track.id
         }
-        return runCatching {
-            if (currentlyLiked) {
-                api.unlikeTrack(track.id)
-                false
-            } else {
-                api.likeTrack(LikeTrackBody(track.id))
-                true
+        return try {
+            runCatching {
+                if (currentlyLiked) {
+                    api.unlikeTrack(track.id)
+                    onLikeChanged?.invoke(track.id, false)
+                    false
+                } else {
+                    api.likeTrack(LikeTrackBody(track.id))
+                    onLikeChanged?.invoke(track.id, true)
+                    true
+                }
+            }.onFailure {
+                _likedTrackIds.value = if (currentlyLiked) {
+                    _likedTrackIds.value + track.id
+                } else {
+                    _likedTrackIds.value - track.id
+                }
             }
-        }.onFailure {
-            _likedTrackIds.value = if (currentlyLiked) {
-                _likedTrackIds.value + track.id
-            } else {
-                _likedTrackIds.value - track.id
-            }
+        } finally {
+            pendingLikeTrackIds.remove(track.id)
         }
     }
 

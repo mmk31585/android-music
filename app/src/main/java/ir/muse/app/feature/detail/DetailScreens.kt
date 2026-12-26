@@ -23,9 +23,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +55,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Color
 import ir.muse.app.core.designsystem.DangerCoral
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
@@ -65,6 +70,8 @@ sealed interface DetailTarget {
     data class Album(val id: String) : DetailTarget
     data class Artist(val id: String) : DetailTarget
     data class Playlist(val id: String) : DetailTarget
+    data object Favorites : DetailTarget
+    data object NewReleases : DetailTarget
 }
 
 @Composable
@@ -78,11 +85,15 @@ fun DetailScreen(
 ) {
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
+    val likedIds by musicRepository.likedTrackIds.collectAsState()
     var title by remember(target) { mutableStateOf("") }
     var subtitle by remember(target) { mutableStateOf("") }
     var coverUrl by remember(target) { mutableStateOf<String?>(null) }
     var tracks by remember(target) { mutableStateOf<List<Track>>(emptyList()) }
     var loading by remember(target) { mutableStateOf(true) }
+    var loadingMore by remember(target) { mutableStateOf(false) }
+    var hasMoreNewReleases by remember(target) { mutableStateOf(false) }
+    var newReleasesCursor by remember(target) { mutableStateOf<String?>(null) }
     var error by remember(target) { mutableStateOf<String?>(null) }
     var retryKey by remember { mutableIntStateOf(0) }
     var isFollowing by remember(target) { mutableStateOf(false) }
@@ -179,11 +190,54 @@ fun DetailScreen(
                     title = pl.name
                     subtitle = "${pl.trackCount} آهنگ"
                     coverUrl = pl.coverUrl
-                    tracks = pl.tracks
+                    tracks = pl.tracks.distinctBy { it.id }
                 }
                 .onFailure { error = it.message ?: "خطا در دریافت پلی‌لیست" }
+
+            is DetailTarget.Favorites -> {
+                title = "آهنگ‌های پسندیده"
+                coverUrl = null
+                musicRepository.getLikedTracks()
+                    .onSuccess { list ->
+                        tracks = list.distinctBy { it.id }
+                        subtitle = "${tracks.size} آهنگ"
+                    }
+                    .onFailure { error = it.message ?: "خطا در دریافت علاقه‌مندی‌ها" }
+            }
+
+            is DetailTarget.NewReleases -> {
+                title = "جدیدترین‌ها"
+                coverUrl = null
+                newReleasesCursor = null
+                musicRepository.getNewReleasesPage(limit = 50, cursor = null)
+                    .onSuccess { page ->
+                        tracks = page.items.distinctBy { it.id }
+                        subtitle = "${tracks.size} آهنگ جدید"
+                        hasMoreNewReleases = page.hasMore
+                        newReleasesCursor = page.nextCursor
+                    }
+                    .onFailure { error = it.message ?: "خطا در دریافت جدیدترین آهنگ‌ها" }
+            }
         }
         loading = false
+    }
+
+    // Keep Favorites screen synced in real time when a track is liked/unliked or rolled back
+    LaunchedEffect(likedIds, target) {
+        if (target is DetailTarget.Favorites && !loading) {
+            val currentIds = tracks.map { it.id }.toSet()
+            val hasRemoved = currentIds.any { it !in likedIds }
+            val hasAdded = likedIds.any { it !in currentIds }
+            if (hasAdded) {
+                musicRepository.getLikedTracks().onSuccess { list ->
+                    tracks = list.distinctBy { it.id }
+                    subtitle = "${tracks.size} آهنگ"
+                }
+            } else if (hasRemoved) {
+                tracks = tracks.filter { likedIds.contains(it.id) }
+                subtitle = "${tracks.size} آهنگ"
+            }
+        }
     }
 
     Column(
@@ -271,13 +325,38 @@ fun DetailScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            MuseArtworkImage(
-                                url = coverUrl,
-                                contentDescription = title,
-                                modifier = Modifier.size(172.dp),
-                                shape = if (isArtist) CircleShape else MaterialTheme.shapes.extraLarge,
-                                iconSize = 52.dp,
-                            )
+                            if (target is DetailTarget.Favorites) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(172.dp)
+                                        .clip(MaterialTheme.shapes.extraLarge)
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    Color(0xFF14B8A6),
+                                                    Color(0xFF10B981),
+                                                    Color(0xFFF59E0B),
+                                                ),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Favorite,
+                                        contentDescription = title,
+                                        tint = Color(0xFF042F2E),
+                                        modifier = Modifier.size(64.dp),
+                                    )
+                                }
+                            } else {
+                                MuseArtworkImage(
+                                    url = coverUrl,
+                                    contentDescription = title,
+                                    modifier = Modifier.size(172.dp),
+                                    shape = if (isArtist) CircleShape else MaterialTheme.shapes.extraLarge,
+                                    iconSize = 52.dp,
+                                )
+                            }
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = title,
@@ -306,6 +385,20 @@ fun DetailScreen(
                                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                                             Spacer(Modifier.width(6.dp))
                                             Text("پخش همه", style = MaterialTheme.typography.labelLarge)
+                                        }
+                                        if (tracks.size > 1) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val shuffled = tracks.shuffled()
+                                                    onPlayTrack(shuffled.first(), shuffled)
+                                                },
+                                                shape = CircleShape,
+                                                modifier = Modifier.height(48.dp),
+                                            ) {
+                                                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("تصادفی", style = MaterialTheme.typography.labelLarge)
+                                            }
                                         }
                                     }
                                     if (!isGuest && target is DetailTarget.Artist) {
@@ -346,6 +439,10 @@ fun DetailScreen(
                             MuseTrackRow(
                                 track = track,
                                 isActive = track.id == currentTrackId,
+                                isLiked = likedIds.contains(track.id),
+                                onToggleLike = if (!isGuest) {
+                                    { scope.launch { musicRepository.toggleLikeTrack(track) } }
+                                } else null,
                                 onClick = { onPlayTrack(track, tracks) },
                                 trailing = if (target is DetailTarget.Playlist && !isGuest) {
                                     {
@@ -402,6 +499,47 @@ fun DetailScreen(
                                 } else null,
                                 modifier = Modifier.padding(horizontal = 10.dp),
                             )
+                        }
+                        if (target is DetailTarget.NewReleases && hasMoreNewReleases) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (loadingMore) return@OutlinedButton
+                                            val cursor = newReleasesCursor ?: run {
+                                                hasMoreNewReleases = false
+                                                return@OutlinedButton
+                                            }
+                                            loadingMore = true
+                                            scope.launch {
+                                                musicRepository.getNewReleasesPage(limit = 50, cursor = cursor)
+                                                    .onSuccess { page ->
+                                                        val existing = tracks.map { it.id }.toSet()
+                                                        val uniqueMore = page.items.filter { it.id !in existing }
+                                                        tracks = tracks + uniqueMore
+                                                        subtitle = "${tracks.size} آهنگ جدید"
+                                                        newReleasesCursor = page.nextCursor
+                                                        hasMoreNewReleases = page.hasMore && uniqueMore.isNotEmpty()
+                                                    }
+                                                loadingMore = false
+                                            }
+                                        },
+                                        enabled = !loadingMore,
+                                        shape = CircleShape,
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    ) {
+                                        Text(
+                                            text = if (loadingMore) "در حال بارگذاری..." else "بارگذاری آهنگ‌های بیشتر",
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

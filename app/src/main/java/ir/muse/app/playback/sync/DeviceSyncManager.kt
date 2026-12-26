@@ -7,6 +7,7 @@ import ir.muse.app.core.network.ApiEnvelope
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.PlaybackState
 import ir.muse.app.domain.model.RepeatMode
+import ir.muse.app.domain.model.ShuffleMode
 import ir.muse.app.playback.controller.PlaybackController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,13 +22,20 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -364,6 +372,12 @@ class DeviceSyncManager(
                 }
             }
 
+            "library.like_updated" -> {
+                val trackId = payload["trackId"]?.jsonPrimitive?.contentOrNull ?: return
+                val liked = payload["liked"]?.jsonPrimitive?.booleanOrNull ?: return
+                musicRepository.applyRemoteLikeUpdate(trackId, liked)
+            }
+
             "device.transfer" -> {
                 val targetId = payload["targetDeviceId"]?.jsonPrimitive?.contentOrNull ?: return
                 Log.i("MuseDeviceSync", "Received transfer target=$targetId (local=$deviceId session=$sessionDeviceId)")
@@ -398,13 +412,27 @@ class DeviceSyncManager(
                 if (posMs != null) playbackController.seekTo(posMs)
             }
             "SET_SHUFFLE" -> {
-                val want = payload["shuffle"]?.jsonPrimitive?.booleanOrNull
-                if (want != null && want != playbackController.state.value.shuffleEnabled) {
-                    playbackController.toggleShuffle()
+                val modeStr = payload["shuffleMode"]?.jsonPrimitive?.contentOrNull
+                when (modeStr) {
+                    "off" -> playbackController.setShuffleMode(ShuffleMode.OFF)
+                    "queue" -> playbackController.setShuffleMode(ShuffleMode.QUEUE)
+                    "catalog" -> playbackController.setShuffleMode(ShuffleMode.CATALOG)
+                    "similar" -> playbackController.setShuffleMode(ShuffleMode.SIMILAR)
+                    else -> {
+                        val want = payload["shuffle"]?.jsonPrimitive?.booleanOrNull
+                        if (want != null) {
+                            playbackController.setShuffleMode(if (want) ShuffleMode.QUEUE else ShuffleMode.OFF)
+                        }
+                    }
                 }
             }
             "SET_REPEAT" -> {
-                playbackController.cycleRepeatMode()
+                when (payload["repeatMode"]?.jsonPrimitive?.contentOrNull) {
+                    "off" -> playbackController.setRepeatMode(RepeatMode.OFF)
+                    "all" -> playbackController.setRepeatMode(RepeatMode.ALL)
+                    "one" -> playbackController.setRepeatMode(RepeatMode.ONE)
+                    else -> playbackController.cycleRepeatMode()
+                }
             }
         }
         broadcastPlaybackState(playbackController.state.value)
@@ -435,7 +463,39 @@ class DeviceSyncManager(
                     artistName = snap["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     coverUrl = snap["coverUrl"]?.jsonPrimitive?.contentOrNull,
                 )
-            playbackController.playTrack(resolved)
+            val queueIds = (snap["queueTrackIds"] as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                ?.filter { it.isNotBlank() && it != trackId }
+                ?.distinct()
+                ?.take(25)
+                .orEmpty()
+            val extraQueue = if (queueIds.isNotEmpty()) {
+                coroutineScope {
+                    queueIds.map { qId ->
+                        async { musicRepository.resolvePlaybackTrack(qId).getOrNull() }
+                    }.awaitAll().filterNotNull()
+                }
+            } else {
+                emptyList()
+            }
+            when (snap["shuffleMode"]?.jsonPrimitive?.contentOrNull) {
+                "off" -> playbackController.setShuffleMode(ShuffleMode.OFF)
+                "queue" -> playbackController.setShuffleMode(ShuffleMode.QUEUE)
+                "catalog" -> playbackController.setShuffleMode(ShuffleMode.CATALOG)
+                "similar" -> playbackController.setShuffleMode(ShuffleMode.SIMILAR)
+                else -> {
+                    snap["shuffle"]?.jsonPrimitive?.booleanOrNull?.let { want ->
+                        playbackController.setShuffleMode(if (want) ShuffleMode.QUEUE else ShuffleMode.OFF)
+                    }
+                }
+            }
+            when (snap["repeatMode"]?.jsonPrimitive?.contentOrNull) {
+                "off" -> playbackController.setRepeatMode(RepeatMode.OFF)
+                "all" -> playbackController.setRepeatMode(RepeatMode.ALL)
+                "one" -> playbackController.setRepeatMode(RepeatMode.ONE)
+            }
+            val fullQueue = (listOf(resolved) + extraQueue).distinctBy { it.id }
+            playbackController.playTrack(resolved, fullQueue)
             val posMs = snap["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L
             if (posMs > 0L) playbackController.seekTo(posMs)
             val shouldPlay = snap["isPlaying"]?.jsonPrimitive?.booleanOrNull ?: true
@@ -446,12 +506,46 @@ class DeviceSyncManager(
         }
     }
 
+    init {
+        musicRepository.onLikeChanged = { trackId, liked ->
+            broadcastLikeUpdated(trackId, liked)
+        }
+    }
+
+    fun broadcastLikeUpdated(trackId: String, liked: Boolean) {
+        val socket = ws ?: return
+        val frame = buildJsonObject {
+            put("type", "library.like_updated")
+            put(
+                "payload",
+                buildJsonObject {
+                    put("trackId", trackId)
+                    put("liked", liked)
+                    put("sourceDeviceId", deviceId)
+                    put("updatedAt", System.currentTimeMillis())
+                },
+            )
+        }
+        socket.send(frame.toString())
+    }
+
     fun broadcastPlaybackState(state: PlaybackState) {
         val track = state.currentTrack ?: return
         val repeatStr = when (state.repeatMode) {
             RepeatMode.OFF -> "off"
             RepeatMode.ALL -> "all"
             RepeatMode.ONE -> "one"
+        }
+        val shuffleModeStr = when (state.shuffleMode) {
+            ShuffleMode.OFF -> "off"
+            ShuffleMode.QUEUE -> "queue"
+            ShuffleMode.CATALOG -> "catalog"
+            ShuffleMode.SIMILAR -> "similar"
+        }
+        val queueIdsJson = buildJsonArray {
+            state.queue.take(50).forEach { qTrack ->
+                add(kotlinx.serialization.json.JsonPrimitive(qTrack.id))
+            }
         }
         val statePayload = buildJsonObject {
             put("activeDeviceId", deviceId)
@@ -462,8 +556,10 @@ class DeviceSyncManager(
             put("isPlaying", state.isPlaying)
             put("positionMs", state.positionMs)
             put("durationMs", state.durationMs)
-            put("shuffle", state.shuffleEnabled)
+            put("shuffle", state.shuffleMode != ShuffleMode.OFF)
+            put("shuffleMode", shuffleModeStr)
             put("repeatMode", repeatStr)
+            put("queueTrackIds", queueIdsJson)
             put("updatedAt", System.currentTimeMillis())
         }
         val socket = ws

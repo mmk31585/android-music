@@ -42,6 +42,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -51,6 +54,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Share
@@ -111,6 +115,7 @@ import ir.muse.app.domain.model.Lyrics
 import ir.muse.app.domain.model.PlaybackState
 import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.RepeatMode
+import ir.muse.app.domain.model.ShuffleMode
 import ir.muse.app.playback.controller.PlaybackController
 import ir.muse.app.playback.sync.DeviceSyncManager
 import kotlinx.coroutines.launch
@@ -313,6 +318,137 @@ fun FullscreenPlayerScreen(
     var sleepTimerMinutes by remember { mutableStateOf<Int?>(null) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showDevicesDialog by remember { mutableStateOf(false) }
+    var showShuffleDialog by remember { mutableStateOf(false) }
+    var showRepeatDialog by remember { mutableStateOf(false) }
+
+    if (showShuffleDialog) {
+        val shuffleOptions = listOf(
+            Triple(ShuffleMode.OFF, "خاموش", Icons.Rounded.Block),
+            Triple(ShuffleMode.QUEUE, "تصادفی در صف", Icons.Rounded.Shuffle),
+            Triple(ShuffleMode.CATALOG, "آهنگ‌های تصادفی", Icons.Rounded.Public),
+            Triple(ShuffleMode.SIMILAR, "آهنگ‌های مشابه", Icons.Rounded.AutoAwesome),
+        )
+        AlertDialog(
+            onDismissRequest = { showShuffleDialog = false },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("انتخاب حالت پخش تصادفی", color = colorScheme.onSurface) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    shuffleOptions.forEach { (mode, label, icon) ->
+                        val selected = state.shuffleMode == mode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable {
+                                    controller.setShuffleMode(mode)
+                                    showShuffleDialog = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) accent else colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (selected) accent else colorScheme.onSurface,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "فعال",
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showShuffleDialog = false }) {
+                    Text("بستن", color = colorScheme.onSurfaceVariant)
+                }
+            },
+        )
+    }
+
+    if (showRepeatDialog) {
+        val repeatOptions = listOf(
+            Triple(RepeatMode.OFF, "بدون تکرار", Icons.Rounded.Block),
+            Triple(RepeatMode.ALL, "تکرار همه", Icons.Rounded.Repeat),
+            Triple(RepeatMode.ONE, "تکرار یک آهنگ", Icons.Rounded.RepeatOne),
+        )
+        AlertDialog(
+            onDismissRequest = { showRepeatDialog = false },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("انتخاب حالت تکرار", color = colorScheme.onSurface) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeatOptions.forEach { (mode, label, icon) ->
+                        val selected = state.repeatMode == mode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable {
+                                    controller.setRepeatMode(mode)
+                                    showRepeatDialog = false
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) accent else colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (selected) accent else colorScheme.onSurface,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "فعال",
+                                    tint = accent,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRepeatDialog = false }) {
+                    Text("بستن", color = colorScheme.onSurfaceVariant)
+                }
+            },
+        )
+    }
 
     if (showDevicesDialog && deviceSyncManager != null) {
         val remoteDevices = deviceSyncManager.devices.collectAsState().value
@@ -1113,20 +1249,21 @@ fun FullscreenPlayerScreen(
                         )
                     }
                 }
-                IconButton(
-                    onClick = {
-                        val prev = isLiked
-                        coroutineScope.launch {
-                            musicRepository.toggleLikeTrack(track.copy(isLiked = prev))
-                        }
-                    },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
-                        tint = if (isLiked) accent else colorScheme.onSurfaceVariant,
-                    )
+                if (!isGuest) {
+                    IconButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                musicRepository.toggleLikeTrack(track)
+                            }
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
+                            tint = if (isLiked) accent else colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -1217,19 +1354,45 @@ fun FullscreenPlayerScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val shuffleBadge = when (state.shuffleMode) {
+                        ShuffleMode.QUEUE -> "ص"
+                        ShuffleMode.CATALOG -> "ک"
+                        ShuffleMode.SIMILAR -> "م"
+                        ShuffleMode.OFF -> null
+                    }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(onClick = { controller.toggleShuffle() }) {
-                            Icon(
-                                Icons.Rounded.Shuffle,
-                                contentDescription = "پخش تصادفی",
-                                tint = if (state.shuffleEnabled) accent else colorScheme.onSurfaceVariant,
-                            )
+                        Box(contentAlignment = Alignment.Center) {
+                            IconButton(onClick = { showShuffleDialog = true }) {
+                                Icon(
+                                    Icons.Rounded.Shuffle,
+                                    contentDescription = "انتخاب حالت پخش تصادفی",
+                                    tint = if (state.shuffleMode != ShuffleMode.OFF) accent else colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (shuffleBadge != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 4.dp, end = 4.dp)
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .background(accent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = shuffleBadge,
+                                        color = onAccent,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
                         }
                         Box(
                             modifier = Modifier
                                 .size(4.dp)
                                 .clip(CircleShape)
-                                .background(if (state.shuffleEnabled) accent else Color.Transparent),
+                                .background(if (state.shuffleMode != ShuffleMode.OFF) accent else Color.Transparent),
                         )
                     }
                     IconButton(onClick = { controller.skipPrevious() }) {
@@ -1259,10 +1422,10 @@ fun FullscreenPlayerScreen(
                         Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = colorScheme.onSurface, modifier = Modifier.size(34.dp))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(onClick = { controller.cycleRepeatMode() }) {
+                        IconButton(onClick = { showRepeatDialog = true }) {
                             Icon(
                                 imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                contentDescription = "تکرار",
+                                contentDescription = "انتخاب حالت تکرار",
                                 tint = if (state.repeatMode != RepeatMode.OFF) accent else colorScheme.onSurfaceVariant,
                             )
                         }

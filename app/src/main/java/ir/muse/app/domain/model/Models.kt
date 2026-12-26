@@ -133,6 +133,13 @@ data class SearchResults(
     val playlists: List<Playlist> = emptyList(),
 )
 
+enum class ShuffleMode {
+    OFF,
+    QUEUE,
+    CATALOG,
+    SIMILAR,
+}
+
 enum class RepeatMode {
     OFF,
     ALL,
@@ -148,6 +155,7 @@ data class PlaybackState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
+    val shuffleMode: ShuffleMode = ShuffleMode.OFF,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val error: String? = null,
 ) {

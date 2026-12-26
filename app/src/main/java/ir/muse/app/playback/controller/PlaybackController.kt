@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.PlaybackState
 import ir.muse.app.domain.model.RepeatMode
+import ir.muse.app.domain.model.ShuffleMode
 import ir.muse.app.domain.model.Track
 import ir.muse.app.playback.service.MusePlaybackService
 import kotlinx.coroutines.CoroutineScope
@@ -49,6 +50,27 @@ class PlaybackController(
     private val prefs = context.getSharedPreferences("muse_playback_restore", Context.MODE_PRIVATE)
     private var restoredOnce = false
     private var lastRetriedTrackId: String? = null
+    private var expandJob: Job? = null
+    private var queueGen: Int = 0
+    private var expandJob: Job? = null
+
+    private fun loadSavedShuffleMode(): ShuffleMode {
+        val raw = prefs.getString("shuffle_mode", null) ?: return ShuffleMode.OFF
+        return runCatching { ShuffleMode.valueOf(raw) }.getOrDefault(ShuffleMode.OFF)
+    }
+
+    private fun loadSavedRepeatMode(): RepeatMode {
+        val raw = prefs.getString("repeat_mode", null) ?: return RepeatMode.OFF
+        return runCatching { RepeatMode.valueOf(raw) }.getOrDefault(RepeatMode.OFF)
+    }
+
+    private fun saveShuffleMode(mode: ShuffleMode) {
+        prefs.edit().putString("shuffle_mode", mode.name).apply()
+    }
+
+    private fun saveRepeatMode(mode: RepeatMode) {
+        prefs.edit().putString("repeat_mode", mode.name).apply()
+    }
 
     private fun saveLastPlayback(trackId: String?, positionMs: Long) {
         if (trackId.isNullOrBlank()) return
@@ -121,7 +143,14 @@ class PlaybackController(
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            _state.update { it.copy(shuffleEnabled = shuffleModeEnabled) }
+            _state.update { s ->
+                val nextMode = when {
+                    !shuffleModeEnabled && s.shuffleMode == ShuffleMode.QUEUE -> ShuffleMode.OFF
+                    shuffleModeEnabled && s.shuffleMode == ShuffleMode.OFF -> ShuffleMode.QUEUE
+                    else -> s.shuffleMode
+                }
+                s.copy(shuffleEnabled = nextMode != ShuffleMode.OFF, shuffleMode = nextMode)
+            }
         }
 
         override fun onRepeatModeChanged(repeatMode: Int) {
@@ -130,6 +159,7 @@ class PlaybackController(
                 Player.REPEAT_MODE_ONE -> RepeatMode.ONE
                 else -> RepeatMode.OFF
             }
+            saveRepeatMode(mapped)
             _state.update { it.copy(repeatMode = mapped) }
         }
 
@@ -213,6 +243,14 @@ class PlaybackController(
         val index = mc.currentMediaItemIndex
         val currentId = mc.currentMediaItem?.mediaId
         val track = currentId?.let { trackCache[it] } ?: _state.value.queue.getOrNull(index)
+        val savedShuffle = loadSavedShuffleMode()
+        val savedRepeat = loadSavedRepeatMode()
+        mc.shuffleModeEnabled = savedShuffle == ShuffleMode.QUEUE
+        mc.repeatMode = when (savedRepeat) {
+            RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+            RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+            RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+        }
         val mappedRepeat = when (mc.repeatMode) {
             Player.REPEAT_MODE_ALL -> RepeatMode.ALL
             Player.REPEAT_MODE_ONE -> RepeatMode.ONE
@@ -226,7 +264,8 @@ class PlaybackController(
                 isBuffering = mc.playbackState == Player.STATE_BUFFERING,
                 positionMs = mc.currentPosition.coerceAtLeast(0L),
                 durationMs = mc.duration.takeIf { d -> d > 0L } ?: it.durationMs,
-                shuffleEnabled = mc.shuffleModeEnabled,
+                shuffleEnabled = savedShuffle != ShuffleMode.OFF,
+                shuffleMode = savedShuffle,
                 repeatMode = mappedRepeat,
             )
         }
@@ -258,6 +297,8 @@ class PlaybackController(
 
     fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
         connect()
+        expandJob?.cancel()
+        val gen = ++queueGen
         scope.launch {
             val effectiveQueue = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
             effectiveQueue.forEach { trackCache[it.id] = it }
@@ -266,6 +307,7 @@ class PlaybackController(
                 .getOrNull()
                 ?.let { it.copy(isLiked = track.isLiked) }
                 ?: track
+            if (queueGen != gen) return@launch
             trackCache[resolvedTrack.id] = resolvedTrack
             saveLastPlayback(resolvedTrack.id, 0L)
 
@@ -285,13 +327,69 @@ class PlaybackController(
             }
 
             val mc = awaitController()
+            if (queueGen != gen) return@launch
             if (mc == null) {
                 _state.update { it.copy(isBuffering = false, error = "سرویس پخش در دسترس نیست.") }
                 return@launch
             }
             mc.setMediaItems(updatedQueue.map { it.toMediaItem() }, startIndex, 0L)
+            mc.shuffleModeEnabled = _state.value.shuffleMode == ShuffleMode.QUEUE
             mc.prepare()
             mc.play()
+
+            // When playing a single track (e.g. from Search) or in SIMILAR/CATALOG shuffle mode,
+            // automatically expand the queue with similar/catalog tracks so playback continues.
+            val mode = _state.value.shuffleMode
+            if (updatedQueue.size <= 1 || mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG) {
+                expandQueueForMode(
+                    seedTrack = resolvedTrack,
+                    mode = if (mode == ShuffleMode.CATALOG) ShuffleMode.CATALOG else ShuffleMode.SIMILAR,
+                    playNextIfIdle = false,
+                )
+            }
+        }
+    }
+
+    private fun expandQueueForMode(
+        seedTrack: Track,
+        mode: ShuffleMode,
+        playNextIfIdle: Boolean,
+    ) {
+        expandJob?.cancel()
+        val gen = queueGen
+        expandJob = scope.launch {
+            val initialExistingIds = _state.value.queue.map { it.id }.toSet()
+            val candidates: List<Track> = when (mode) {
+                ShuffleMode.CATALOG -> {
+                    val pop = musicRepository.getPopularTracks(limit = 30).getOrDefault(emptyList())
+                    val fresh = musicRepository.getNewReleasesPage(limit = 30).getOrNull()?.items.orEmpty()
+                    (pop + fresh).distinctBy { it.id }.filter { it.id !in initialExistingIds }.shuffled()
+                }
+                else -> {
+                    val similar = musicRepository.getSimilarTracks(seedTrack.id, limit = 20).getOrDefault(emptyList())
+                        .filter { it.id !in initialExistingIds }
+                    if (similar.isNotEmpty()) {
+                        similar
+                    } else {
+                        musicRepository.getPopularTracks(limit = 20).getOrDefault(emptyList())
+                            .filter { it.id !in initialExistingIds }
+                            .shuffled()
+                    }
+                }
+            }
+            if (queueGen != gen || candidates.isEmpty()) return@launch
+            val currentIds = _state.value.queue.map { it.id }.toSet()
+            val toAdd = candidates.filter { it.id !in currentIds }.take(15)
+            if (toAdd.isEmpty()) return@launch
+            toAdd.forEach { trackCache[it.id] = it }
+            val mc = controller ?: return@launch
+            val insertStartIndex = mc.mediaItemCount
+            mc.addMediaItems(toAdd.map { it.toMediaItem() })
+            _state.update { it.copy(queue = it.queue + toAdd) }
+            if (playNextIfIdle && insertStartIndex in 0 until mc.mediaItemCount) {
+                mc.seekToDefaultPosition(insertStartIndex)
+                mc.play()
+            }
         }
     }
 
@@ -313,8 +411,12 @@ class PlaybackController(
 
     fun skipNext() {
         val mc = controller ?: return
+        val mode = _state.value.shuffleMode
         if (mc.hasNextMediaItem()) {
             mc.seekToNextMediaItem()
+        } else if (mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG) {
+            val current = _state.value.currentTrack ?: return
+            expandQueueForMode(seedTrack = current, mode = mode, playNextIfIdle = true)
         } else if (mc.shuffleModeEnabled && mc.mediaItemCount > 1) {
             // Pick a fresh random index other than the current track
             val currentIdx = mc.currentMediaItemIndex
@@ -336,20 +438,47 @@ class PlaybackController(
         }
     }
 
+    fun setShuffleMode(mode: ShuffleMode) {
+        saveShuffleMode(mode)
+        controller?.shuffleModeEnabled = (mode == ShuffleMode.QUEUE)
+        _state.update {
+            it.copy(
+                shuffleEnabled = mode != ShuffleMode.OFF,
+                shuffleMode = mode,
+            )
+        }
+        val current = _state.value.currentTrack
+        if (current != null && (mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG)) {
+            val remaining = (_state.value.queue.size - 1 - _state.value.currentIndex).coerceAtLeast(0)
+            if (remaining <= 2) {
+                expandQueueForMode(seedTrack = current, mode = mode, playNextIfIdle = false)
+            }
+        }
+    }
+
     fun toggleShuffle() {
-        val mc = controller ?: return
-        val next = !mc.shuffleModeEnabled
-        mc.shuffleModeEnabled = next
-        _state.update { it.copy(shuffleEnabled = next) }
+        val modes = ShuffleMode.entries
+        val next = modes[(modes.indexOf(_state.value.shuffleMode) + 1) % modes.size]
+        setShuffleMode(next)
+    }
+
+    fun setRepeatMode(mode: RepeatMode) {
+        saveRepeatMode(mode)
+        controller?.repeatMode = when (mode) {
+            RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+            RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+            RepeatMode.OFF -> Player.REPEAT_MODE_OFF
+        }
+        _state.update { it.copy(repeatMode = mode) }
     }
 
     fun cycleRepeatMode() {
-        val mc = controller ?: return
-        mc.repeatMode = when (mc.repeatMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
+        val next = when (_state.value.repeatMode) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
         }
+        setRepeatMode(next)
     }
 
     fun addToQueue(track: Track) {
@@ -380,6 +509,8 @@ class PlaybackController(
     }
 
     fun clearQueue() {
+        expandJob?.cancel()
+        queueGen++
         val mc = controller ?: return
         val currentIdx = mc.currentMediaItemIndex
         val currentTrack = _state.value.currentTrack

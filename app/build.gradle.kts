@@ -36,14 +36,30 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val keystorePath = System.getenv("MUSE_KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank()) {
-                signingConfig = signingConfigs.create("release") {
+            val keystorePath = System.getenv("MUSE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+            val keystorePassword = System.getenv("MUSE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+            val keyAliasValue = System.getenv("MUSE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+            val keyPasswordValue = System.getenv("MUSE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+                ?: System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+            signingConfig = if (
+                !keystorePath.isNullOrBlank() &&
+                file(keystorePath).exists() &&
+                !keystorePassword.isNullOrBlank() &&
+                !keyAliasValue.isNullOrBlank()
+            ) {
+                signingConfigs.create("release") {
                     storeFile = file(keystorePath)
-                    storePassword = System.getenv("MUSE_KEYSTORE_PASSWORD")
-                    keyAlias = System.getenv("MUSE_KEY_ALIAS")
-                    keyPassword = System.getenv("MUSE_KEY_PASSWORD")
+                    storePassword = keystorePassword
+                    keyAlias = keyAliasValue
+                    keyPassword = keyPasswordValue ?: keystorePassword
                 }
+            } else {
+                // Fall back to the debug signing config when no release keystore is provided
+                // so CI/release APKs remain signed and installable on Android devices.
+                signingConfigs.getByName("debug")
             }
         }
     }

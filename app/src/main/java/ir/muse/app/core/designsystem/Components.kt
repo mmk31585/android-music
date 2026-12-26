@@ -24,12 +24,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -250,6 +253,8 @@ fun MuseTrackRow(
     isActive: Boolean = false,
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
+    isLiked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -285,6 +290,19 @@ fun MuseTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (onToggleLike != null) {
+            IconButton(
+                onClick = onToggleLike,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
+                    tint = if (isLiked) MaterialTheme.colorScheme.primary else TextTertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         if (trailing != null) {
             trailing()
         } else if (track.durationSeconds > 0) {
@@ -292,7 +310,7 @@ fun MuseTrackRow(
                 text = formatDuration(track.durationSeconds * 1000L),
                 style = MaterialTheme.typography.labelSmall,
                 color = TextTertiary,
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.padding(start = 4.dp),
             )
         }
     }
