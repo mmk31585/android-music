@@ -646,11 +646,25 @@ fun FullscreenPlayerScreen(
             }
             .drawBehind {
                 drawRect(colorScheme.background)
+                // Soft cover-derived radial aura centered behind artwork
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = 0.40f),
+                            accent.copy(alpha = 0.14f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.30f),
+                        radius = size.width * 0.95f,
+                    ),
+                )
+                // Smooth vertical vignette for crisp text & control contrast
                 drawRect(
                     Brush.verticalGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.28f),
-                            colorScheme.background.copy(alpha = 0.96f),
+                            accent.copy(alpha = 0.22f),
+                            Color.Transparent,
+                            colorScheme.background.copy(alpha = 0.88f),
                             colorScheme.background,
                         ),
                     ),
