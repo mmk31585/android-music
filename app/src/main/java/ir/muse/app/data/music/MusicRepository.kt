@@ -27,6 +27,7 @@ class MusicRepository(
     private val apiBaseUrl: String,
 ) {
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
+    private val trackMetaCache = ConcurrentHashMap<String, Track>()
     private val pendingLikeTrackIds = ConcurrentHashMap.newKeySet<String>()
     private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
     val likedTrackIds: StateFlow<Set<String>> = _likedTrackIds.asStateFlow()
@@ -48,6 +49,7 @@ class MusicRepository(
     fun clearSessionData() {
         _likedTrackIds.value = emptySet()
         cachedHomeFeed = null
+        trackMetaCache.clear()
     }
     private fun isPresignedUrl(url: String): Boolean {
         val lower = url.lowercase()
@@ -259,8 +261,11 @@ class MusicRepository(
     }
 
     suspend fun resolvePlaybackTrack(trackId: String): Result<Track> = runCatching {
+        trackMetaCache[trackId]?.let { return@runCatching it }
         val res = api.getPlaybackTrack(trackId)
-        (res.data ?: error(res.message ?: "آهنگ یافت نشد.")).toDomain()
+        val domain = (res.data ?: error(res.message ?: "آهنگ یافت نشد.")).toDomain()
+        trackMetaCache[trackId] = domain
+        domain
     }
 
     suspend fun getLyrics(trackId: String): Result<Lyrics> = runCatching {

@@ -91,6 +91,29 @@ class AppContainer(context: Context) {
         chain.proceed(request)
     }
 
+    // Apply a short 60s disk cache window on public read-only catalog/search/lyrics GETs
+    // when the server omits Cache-Control headers, so rapid tab switching is instant.
+    private val onlineCacheInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        val response = chain.proceed(request)
+        val path = request.url.encodedPath
+        val isCacheableEndpoint = request.method == "GET" &&
+            response.isSuccessful &&
+            !path.contains("/auth/") &&
+            !path.contains("/stream") &&
+            !path.contains("/library/") &&
+            !path.contains("/playlists/") &&
+            !path.contains("/devices") &&
+            !path.contains("/realtime/")
+        if (isCacheableEndpoint && response.header("Cache-Control").isNullOrBlank()) {
+            response.newBuilder()
+                .header("Cache-Control", "public, max-age=60")
+                .build()
+        } else {
+            response
+        }
+    }
+
     private val refreshClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -119,6 +142,7 @@ class AppContainer(context: Context) {
         .followRedirects(true)
         .addInterceptor(offlineCacheInterceptor)
         .addInterceptor(authInterceptor)
+        .addNetworkInterceptor(onlineCacheInterceptor)
         .authenticator(authenticator)
         .build()
 
