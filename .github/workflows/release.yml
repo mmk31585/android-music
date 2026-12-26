@@ -2,13 +2,18 @@ name: Android Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release tag (e.g. v1.0.0)'
+        description: 'Release tag (e.g. v1.0.2)'
         required: false
         type: string
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   release:
@@ -19,6 +24,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -39,51 +46,71 @@ jobs:
         id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
             echo "$KEYSTORE_BASE64" | base64 --decode > app/release.keystore
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
+            echo "::warning::Release keystore secrets are incomplete; release APK will be signed with the debug keystore so it remains installable."
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build Release APK
         env:
-          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.signed == 'true' && 'release.keystore' || '' }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
-            ./gradlew :app:assembleRelease --no-daemon \
-              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
-              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-          else
-            ./gradlew :app:assembleRelease --no-daemon
-          fi
+          MUSE_KEYSTORE_PATH: ${{ steps.keystore.outputs.signed == 'true' && 'release.keystore' || '' }}
+          MUSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MUSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MUSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Prepare APK artifact
+      - name: Prepare and verify APK signature
         run: |
-          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          APK=$(find app/build/outputs/apk/release -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error::No signed release APK found under app/build/outputs/apk/release!"
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
           cp "$APK" muse-android-release.apk
           ls -lh muse-android-release.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under ANDROID_HOME/build-tools; cannot verify APK signature."
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose muse-android-release.apk
 
       - name: Clean up keystore
         if: always()
         run: rm -f app/release.keystore
 
-      - name: Determine release tag
+      - name: Determine and push release tag
         id: meta
         run: |
           if [ -n "${{ github.event.inputs.tag_name }}" ]; then
-            echo "tag=${{ github.event.inputs.tag_name }}" >> "$GITHUB_OUTPUT"
+            TAG="${{ github.event.inputs.tag_name }}"
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            TAG="${{ github.ref_name }}"
           else
-            echo "tag=v0.0.0-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+            git fetch --tags --force
+            LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1 || true)
+            if [ -z "$LATEST" ]; then
+              TAG="v1.0.0"
+            else
+              BASE="${LATEST#v}"
+              MAJOR=$(echo "$BASE" | cut -d. -f1)
+              MINOR=$(echo "$BASE" | cut -d. -f2)
+              PATCH=$(echo "$BASE" | cut -d. -f3)
+              TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -f "$TAG" "$GITHUB_SHA"
+            git push origin "$TAG" --force
           fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
@@ -93,7 +120,6 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
