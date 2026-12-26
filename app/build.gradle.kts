@@ -14,9 +14,9 @@ android {
     defaultConfig {
         applicationId = "ir.muse.app"
         minSdk = 24
-        targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 35
+        versionCode = (project.findProperty("MUSE_VERSION_CODE") as? String)?.toIntOrNull() ?: 2
+        versionName = (project.findProperty("MUSE_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
@@ -55,11 +55,18 @@ android {
                     storePassword = keystorePassword
                     keyAlias = keyAliasValue
                     keyPassword = keyPasswordValue ?: keystorePassword
+                    enableV1Signing = true
+                    enableV2Signing = true
+                    enableV3Signing = true
                 }
             } else {
-                // Fall back to the debug signing config when no release keystore is provided
-                // so CI/release APKs remain signed and installable on Android devices.
-                signingConfigs.getByName("debug")
+                // Fall back to the debug signing config with V1/V2/V3 schemes enabled
+                // so CI/release APKs install cleanly on all Android devices (7.0+).
+                signingConfigs.getByName("debug").apply {
+                    enableV1Signing = true
+                    enableV2Signing = true
+                    enableV3Signing = true
+                }
             }
         }
     }

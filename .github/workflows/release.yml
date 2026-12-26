@@ -57,14 +57,6 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Release APK
-        env:
-          MUSE_KEYSTORE_PATH: ${{ steps.keystore.outputs.signed == 'true' && 'release.keystore' || '' }}
-          MUSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          MUSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          MUSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --no-daemon
-
       - name: Determine release tag
         id: meta
         run: |
@@ -86,7 +78,20 @@ jobs:
             fi
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_name=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           echo "apk_name=MUSE-${TAG}.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Build Release APK
+        env:
+          MUSE_KEYSTORE_PATH: ${{ steps.keystore.outputs.signed == 'true' && 'release.keystore' || '' }}
+          MUSE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MUSE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MUSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease --no-daemon \
+            -PMUSE_VERSION_CODE="${{ steps.meta.outputs.version_code }}" \
+            -PMUSE_VERSION_NAME="${{ steps.meta.outputs.version_name }}"
 
       - name: Prepare, verify APK signature, and generate SHA-256
         run: |
