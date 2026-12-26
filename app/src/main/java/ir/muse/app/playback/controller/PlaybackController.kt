@@ -46,7 +46,14 @@ class PlaybackController(
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
-    private val trackCache = LinkedHashMap<String, Track>()
+    // Bounded LRU track metadata cache (prevents unbounded heap growth on long sessions)
+    private val trackCache = object : LinkedHashMap<String, Track>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Track>?): Boolean {
+            return size > 120
+        }
+    }
+    private var prefetchedForTrackId: String? = null
+    private var prefetchJob: Job? = null
     private val prefs = context.getSharedPreferences("muse_playback_restore", Context.MODE_PRIVATE)
     private var restoredOnce = false
     private var lastRetriedTrackId: String? = null
@@ -682,8 +689,56 @@ class PlaybackController(
                         if (s.positionMs == pos && s.durationMs == nextDur) s
                         else s.copy(positionMs = pos, durationMs = nextDur)
                     }
+                    // Prefetch & resolve the next track early when current track is nearly done
+                    // (<= 25s remaining or >= 70% played) for gapless transitions on slow networks.
+                    val totalDur = dur ?: _state.value.durationMs
+                    val currentId = _state.value.currentTrack?.id
+                    if (
+                        currentId != null &&
+                        totalDur > 0L &&
+                        prefetchedForTrackId != currentId &&
+                        (totalDur - pos <= 25_000L || pos.toFloat() / totalDur.toFloat() >= 0.70f)
+                    ) {
+                        prefetchedForTrackId = currentId
+                        prefetchNextTrack()
+                    }
                 }
                 delay(500L)
+            }
+        }
+    }
+
+    private fun prefetchNextTrack() {
+        val state = _state.value
+        val nextIndex = when {
+            state.currentIndex + 1 in state.queue.indices -> state.currentIndex + 1
+            state.repeatMode == RepeatMode.ALL && state.queue.isNotEmpty() -> 0
+            else -> return
+        }
+        val nextTrack = state.queue.getOrNull(nextIndex) ?: return
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch {
+            val resolved = musicRepository.resolvePlaybackTrack(nextTrack.id)
+                .getOrNull()
+                ?.let { it.copy(isLiked = nextTrack.isLiked) }
+                ?: return@launch
+            trackCache[resolved.id] = resolved
+            val mc = controller ?: return@launch
+            val currentNextItem = if (nextIndex in 0 until mc.mediaItemCount) mc.getMediaItemAt(nextIndex) else null
+            if (currentNextItem?.mediaId == resolved.id && resolved.streamUrl != null) {
+                val existingUri = currentNextItem.localConfiguration?.uri?.toString()
+                if (existingUri != resolved.streamUrl) {
+                    mc.replaceMediaItem(nextIndex, resolved.toMediaItem())
+                }
+            }
+            _state.update { s ->
+                val q = s.queue.toMutableList()
+                if (nextIndex in q.indices && q[nextIndex].id == resolved.id) {
+                    q[nextIndex] = resolved
+                    s.copy(queue = q)
+                } else {
+                    s
+                }
             }
         }
     }
