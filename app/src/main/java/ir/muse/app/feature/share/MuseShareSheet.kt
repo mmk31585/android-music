@@ -73,8 +73,8 @@ fun MuseShareSheet(
     val colorScheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var selectedTheme by remember { mutableStateOf(ShareCardTheme.OBSIDIAN) }
-    var selectedFormat by remember { mutableStateOf(ShareCardFormat.POST) }
+    var selectedTheme by remember { mutableStateOf(ShareCardTheme.COVER) }
+    var selectedFormat by remember { mutableStateOf(ShareCardFormat.STORY) }
     var includeCover by remember { mutableStateOf(true) }
     var includeWaveform by remember { mutableStateOf(true) }
     var selectedLyric by remember { mutableStateOf(initialLyricLine?.takeIf { it.isNotBlank() }) }

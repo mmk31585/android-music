@@ -71,6 +71,15 @@ enum class ShareCardTheme(
         textPrimary = Color.parseColor("#0F172A"),
         textSecondary = Color.parseColor("#475569"),
     ),
+    COVER(
+        label = "رنگ کاور",
+        bgTop = Color.parseColor("#1E293B"),
+        bgBottom = Color.parseColor("#07090C"),
+        cardBg = Color.parseColor("#121720"),
+        accent = Color.parseColor("#2DD4BF"),
+        textPrimary = Color.parseColor("#F8FAFC"),
+        textSecondary = Color.parseColor("#CBD5E1"),
+    ),
 }
 
 enum class ShareCardFormat(val label: String, val width: Int, val height: Int) {
@@ -81,7 +90,7 @@ enum class ShareCardFormat(val label: String, val width: Int, val height: Int) {
 object ShareCardGenerator {
     const val SHARE_WEB_BASE = "https://music-frontend-umber-delta.vercel.app"
 
-    fun trackShareUrl(track: Track): String = "$SHARE_WEB_BASE/tracks/${track.id}"
+    fun trackShareUrl(track: Track): String = "$SHARE_WEB_BASE/track/${track.id}"
 
     fun shareText(track: Track, lyricQuote: String? = null): String = buildString {
         if (!lyricQuote.isNullOrBlank()) {
@@ -123,9 +132,15 @@ object ShareCardGenerator {
         )
 
         val dir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
-        val file = File(dir, "muse_share_${track.id}.png")
+        // Clean stale exports older than 1 hour
+        dir.listFiles()?.forEach { old ->
+            if (old.isFile && System.currentTimeMillis() - old.lastModified() > 3_600_000L) {
+                old.delete()
+            }
+        }
+        val file = File(dir, "muse_share_${track.id}_${format.name.lowercase()}.jpg")
         FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
         }
         bitmap.recycle()
         coverBitmap?.recycle()
@@ -139,13 +154,29 @@ object ShareCardGenerator {
 
     fun launchImageShare(context: Context, uri: Uri, track: Track, lyricQuote: String?) {
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
+            type = "image/jpeg"
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_TEXT, shareText(track, lyricQuote))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         runCatching {
             context.startActivity(Intent.createChooser(intent, "اشتراک‌گذاری کارت آهنگ"))
+        }
+    }
+
+    fun launchInstagramStory(context: Context, uri: Uri, track: Track, lyricQuote: String?) {
+        val storyIntent = Intent("com.instagram.share.ADD_TO_STORY").apply {
+            setDataAndType(uri, "image/jpeg")
+            putExtra("content_url", trackShareUrl(track))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching {
+            context.startActivity(storyIntent)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            launchImageShare(context, uri, track, lyricQuote)
         }
     }
 
@@ -185,31 +216,65 @@ object ShareCardGenerator {
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
+        // Resolve dynamic palette from cover bitmap when COVER theme is selected
+        val (effectiveBgTop, effectiveBgBottom, effectiveAccent) = if (theme == ShareCardTheme.COVER && cover != null) {
+            extractDynamicColors(cover)
+        } else {
+            Triple(theme.bgTop, theme.bgBottom, theme.accent)
+        }
+
         // Full-bleed gradient background
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, w.toFloat(), h.toFloat(),
-                theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP,
+                effectiveBgTop, effectiveBgBottom, Shader.TileMode.CLAMP,
             )
         }
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
 
+        // Soft full-bleed darkened cover ambience behind the card for rich Story/Post depth
+        if (cover != null) {
+            val tiny = Bitmap.createScaledBitmap(cover, 24, 24, true)
+            val ambientPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                alpha = if (theme == ShareCardTheme.LIGHT) 38 else 72
+            }
+            val srcRatio = tiny.width.toFloat() / tiny.height.toFloat()
+            val dstRatio = w.toFloat() / h.toFloat()
+            val ambientRect = if (srcRatio > dstRatio) {
+                val drawW = h * srcRatio
+                val dx = (drawW - w) / 2f
+                RectF(-dx, 0f, w + dx, h.toFloat())
+            } else {
+                val drawH = w / srcRatio
+                val dy = (drawH - h) / 2f
+                RectF(0f, -dy, w.toFloat(), h + dy)
+            }
+            canvas.drawBitmap(tiny, null, ambientRect, ambientPaint)
+            tiny.recycle()
+        }
+
+        // Subtle vignette overlay for text contrast
+        val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(if (theme == ShareCardTheme.LIGHT) 18 else 96, 0, 0, 0)
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vignettePaint)
+
         // Elevated rounded inner card (Spotify/SoundCloud style)
         val cardMarginX = 76f
-        val cardTop = if (format == ShareCardFormat.STORY) 280f else 110f
-        val cardBottom = h - (if (format == ShareCardFormat.STORY) 280f else 110f)
+        val cardTop = if (format == ShareCardFormat.STORY) 210f else 96f
+        val cardBottom = h - (if (format == ShareCardFormat.STORY) 210f else 96f)
         val cardRect = RectF(cardMarginX, cardTop, w - cardMarginX, cardBottom)
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.cardBg
-            setShadowLayer(48f, 0f, 24f, Color.argb(120, 0, 0, 0))
+            color = if (theme == ShareCardTheme.COVER) Color.argb(232, 16, 20, 28) else theme.cardBg
+            setShadowLayer(56f, 0f, 28f, Color.argb(145, 0, 0, 0))
         }
         canvas.drawRoundRect(cardRect, 56f, 56f, cardPaint)
 
-        // Subtle card border
+        // Accent top border glow
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-            color = Color.argb(38, 255, 255, 255)
+            strokeWidth = 3f
+            color = Color.argb(90, Color.red(effectiveAccent), Color.green(effectiveAccent), Color.blue(effectiveAccent))
         }
         canvas.drawRoundRect(cardRect, 56f, 56f, borderPaint)
 
@@ -370,6 +435,38 @@ object ShareCardGenerator {
     }
 
     private fun cardLeft(cardRect: RectF, pad: Float): Float = cardRect.left + pad
+
+    private fun extractDynamicColors(cover: Bitmap): Triple<Int, Int, Int> {
+        val sample = Bitmap.createScaledBitmap(cover, 16, 16, true)
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+        var bestAccent = Color.parseColor("#2DD4BF")
+        var bestSat = -1f
+        val hsv = FloatArray(3)
+        for (y in 0 until sample.height) {
+            for (x in 0 until sample.width) {
+                val px = sample.getPixel(x, y)
+                rSum += Color.red(px)
+                gSum += Color.green(px)
+                bSum += Color.blue(px)
+                count++
+                Color.colorToHSV(px, hsv)
+                if (hsv[2] > 0.35f && hsv[1] > bestSat) {
+                    bestSat = hsv[1]
+                    bestAccent = px
+                }
+            }
+        }
+        sample.recycle()
+        val avgR = (rSum / maxOf(1L, count)).toInt()
+        val avgG = (gSum / maxOf(1L, count)).toInt()
+        val avgB = (bSum / maxOf(1L, count)).toInt()
+        val bgTop = Color.rgb((avgR * 0.55f).toInt(), (avgG * 0.55f).toInt(), (avgB * 0.55f).toInt())
+        val bgBottom = Color.rgb((avgR * 0.14f).toInt(), (avgG * 0.14f).toInt(), (avgB * 0.14f).toInt())
+        return Triple(bgTop, bgBottom, bestAccent)
+    }
 
     private fun drawArtwork(
         canvas: Canvas,
