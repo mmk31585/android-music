@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -93,6 +95,8 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val likedIds by musicRepository.likedTrackIds.collectAsState()
     var feed by remember { mutableStateOf<HomeFeed?>(null) }
+    var randomTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var randomReloadKey by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
@@ -120,6 +124,29 @@ fun HomeScreen(
             .onSuccess { feed = it }
             .onFailure { error = it.message ?: "خطا در دریافت صفحه خانه" }
         loading = false
+    }
+
+    LaunchedEffect(randomReloadKey, feed) {
+        val currentFeed = feed
+        musicRepository.getRandomTracks(limit = 24)
+            .onSuccess { fetched ->
+                val knownIds = buildSet {
+                    currentFeed?.forYou?.forEach { add(it.id) }
+                    currentFeed?.discoverWeekly?.forEach { add(it.id) }
+                    currentFeed?.recentlyPlayed?.forEach { add(it.id) }
+                    currentFeed?.featured?.forEach { add(it.id) }
+                    currentFeed?.popular?.forEach { add(it.id) }
+                    currentFeed?.becauseYouListened?.forEach { add(it.id) }
+                }
+                val previousIds = randomTracks.map { it.id }.toSet()
+                val outside = fetched.filter { it.id !in knownIds && (randomReloadKey == 0 || it.id !in previousIds) }
+                val fallback = fetched.filter { it.id !in knownIds }
+                randomTracks = when {
+                    outside.size >= 4 -> outside.shuffled().take(12)
+                    fallback.size >= 4 -> fallback.shuffled().take(12)
+                    else -> fetched.shuffled().take(12)
+                }
+            }
     }
 
     PullToRefreshBox(
@@ -435,6 +462,86 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxWidth().height(44.dp),
                         ) {
                             Text("ورود / ثبت‌نام", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+
+            if (randomTracks.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(SaffronAmber.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Shuffle,
+                                        contentDescription = null,
+                                        tint = SaffronAmber,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "خارج از سلیقه معمول",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "آهنگ‌های تصادفی برای کشف تجربه‌های تازه",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colorScheme.surfaceContainerHigh)
+                                    .border(1.dp, colorScheme.outlineVariant, CircleShape)
+                                    .clickable { randomReloadKey++ }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "تغییر پیشنهادها",
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = "تغییر",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurface,
+                                )
+                            }
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(randomTracks, key = { "random_${it.id}" }) { track ->
+                                MuseTrackCard(
+                                    track = track,
+                                    onClick = { onPlayTrack(track, randomTracks) },
+                                )
+                            }
                         }
                     }
                 }
