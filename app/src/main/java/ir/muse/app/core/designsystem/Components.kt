@@ -424,6 +424,7 @@ fun MuseTrackActionsSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val colorScheme = MaterialTheme.colorScheme
+    val showShareSheet = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -502,24 +503,18 @@ fun MuseTrackActionsSheet(
                 }
             }
             MuseActionSheetRow(Icons.Rounded.Share, "اشتراک‌گذاری") {
-                val shareText = buildString {
-                    append(track.title)
-                    if (track.artistName.isNotBlank()) {
-                        append(" — ")
-                        append(track.artistName)
-                    }
-                    append("\nhttps://music-frontend-umber-delta.vercel.app/tracks/${track.id}")
-                }
-                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(android.content.Intent.EXTRA_TEXT, shareText)
-                }
-                runCatching {
-                    context.startActivity(android.content.Intent.createChooser(intent, "اشتراک‌گذاری آهنگ"))
-                }
-                onDismiss()
+                showShareSheet.value = true
             }
         }
+    }
+    if (showShareSheet.value) {
+        ir.muse.app.feature.share.MuseShareSheet(
+            track = track,
+            onDismiss = {
+                showShareSheet.value = false
+                onDismiss()
+            },
+        )
     }
 }
 

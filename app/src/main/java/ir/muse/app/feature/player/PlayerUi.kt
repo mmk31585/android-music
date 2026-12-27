@@ -333,6 +333,7 @@ fun FullscreenPlayerScreen(
     var showShuffleDialog by remember { mutableStateOf(false) }
     var showRepeatDialog by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
+    var showShareSheet by remember { mutableStateOf(false) }
 
     if (showShuffleDialog) {
         val shuffleOptions = listOf(
@@ -1416,21 +1417,7 @@ fun FullscreenPlayerScreen(
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
                                 showMoreSheet = false
-                                val shareText = buildString {
-                                    append(track.title)
-                                    if (track.artistName.isNotBlank()) {
-                                        append(" — ")
-                                        append(track.artistName)
-                                    }
-                                    append("\nhttps://music-frontend-umber-delta.vercel.app/tracks/${track.id}")
-                                }
-                                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(android.content.Intent.EXTRA_TEXT, shareText)
-                                }
-                                runCatching {
-                                    moreContext.startActivity(android.content.Intent.createChooser(intent, "اشتراک‌گذاری آهنگ"))
-                                }
+                                showShareSheet = true
                             }
                             .padding(horizontal = 12.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1441,6 +1428,17 @@ fun FullscreenPlayerScreen(
                     }
                 }
             }
+        }
+
+        if (showShareSheet) {
+            val loadedLines = lyrics?.lines?.map { it.text }.orEmpty()
+                .ifEmpty { lyrics?.plainText?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty() }
+            ir.muse.app.feature.share.MuseShareSheet(
+                track = track,
+                lyricLines = loadedLines,
+                initialLyricLine = loadedLines.firstOrNull(),
+                onDismiss = { showShareSheet = false },
+            )
         }
 
         Spacer(Modifier.height(12.dp))
