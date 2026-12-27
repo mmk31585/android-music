@@ -63,6 +63,7 @@ import ir.muse.app.core.designsystem.MuseErrorState
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackActionsSheet
+import ir.muse.app.core.designsystem.MuseTrackCard
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.SearchResults
@@ -328,52 +329,39 @@ fun SearchScreen(
                         }
                     }
 
-                    item {
-                        MuseSectionHeader(title = "مرور بر اساس سبک و حال‌وهوا")
-                    }
-
-                    items(browseCategories.chunked(2), key = { row -> row.joinToString { it.title } }) { pair ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            pair.forEach { cat ->
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(86.dp)
-                                        .clip(MaterialTheme.shapes.large)
-                                        .background(cat.bgColor)
-                                        .clickable {
-                                            selectedGenreTitle = cat.title
-                                            selectedGenreSlug = cat.genreSlug
-                                        }
-                                        .padding(14.dp),
+                    // 1. Discover horizontal carousel first (real music immediately visible)
+                    if (suggestedTracks.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                MuseSectionHeader(title = "کشف تازه")
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Text(
-                                        text = cat.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.align(Alignment.TopStart),
-                                    )
-                                    Icon(
-                                        imageVector = cat.icon,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.28f),
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .align(Alignment.BottomEnd),
-                                    )
+                                    items(suggestedTracks.take(6), key = { "disc_${it.id}" }) { track ->
+                                        MuseTrackCard(
+                                            track = track,
+                                            onClick = { onPlayTrack(track, suggestedTracks) },
+                                        )
+                                    }
                                 }
                             }
                         }
+
+                        // 2. Popular picks list
+                        item { MuseSectionHeader(title = "پیشنهادهای پرطرفدار") }
+                        items(suggestedTracks, key = { "sug_tr_${it.id}" }) { track ->
+                            MuseTrackRow(
+                                track = track,
+                                isActive = track.id == currentTrackId,
+                                onMoreClick = { actionTrack = track },
+                                onClick = { onPlayTrack(track, suggestedTracks) },
+                                modifier = Modifier.padding(horizontal = 10.dp),
+                            )
+                        }
                     }
 
+                    // 3. Genre tracks panel (shown when a category below is selected)
                     if (selectedGenreSlug != null) {
                         item {
                             Row(
@@ -384,7 +372,7 @@ fun SearchScreen(
                                 Text(
                                     text = selectedGenreTitle.orEmpty(),
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onBackground,
+                                    color = colorScheme.onBackground,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 TextButton(
@@ -393,7 +381,7 @@ fun SearchScreen(
                                         selectedGenreTitle = null
                                     },
                                 ) {
-                                    Text("بستن", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Text("بستن", style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
                                 }
                             }
                         }
@@ -421,16 +409,51 @@ fun SearchScreen(
                         }
                     }
 
-                    if (suggestedTracks.isNotEmpty()) {
-                        item { MuseSectionHeader(title = "پیشنهادهای پرطرفدار") }
-                        items(suggestedTracks, key = { "sug_tr_${it.id}" }) { track ->
-                            MuseTrackRow(
-                                track = track,
-                                isActive = track.id == currentTrackId,
-                                onMoreClick = { actionTrack = track },
-                                onClick = { onPlayTrack(track, suggestedTracks) },
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                            )
+                    // 4. Mood & Genre category cards moved to bottom with refined dark-tinted styling
+                    item {
+                        MuseSectionHeader(title = "مرور بر اساس سبک و حال‌وهوا")
+                    }
+
+                    items(browseCategories.chunked(2), key = { row -> row.joinToString { it.title } }) { pair ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            pair.forEach { cat ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(78.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(cat.bgColor.copy(alpha = 0.24f))
+                                        .border(1.dp, cat.bgColor.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                                        .clickable {
+                                            selectedGenreTitle = cat.title
+                                            selectedGenreSlug = cat.genreSlug
+                                        }
+                                        .padding(14.dp),
+                                ) {
+                                    Text(
+                                        text = cat.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.align(Alignment.TopStart),
+                                    )
+                                    Icon(
+                                        imageVector = cat.icon,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.45f),
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .align(Alignment.BottomEnd),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
