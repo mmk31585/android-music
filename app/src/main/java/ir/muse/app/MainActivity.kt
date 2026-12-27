@@ -88,6 +88,8 @@ import ir.muse.app.core.designsystem.TextSecondary
 import ir.muse.app.core.designsystem.TextTertiary
 import ir.muse.app.core.designsystem.Turquoise
 import ir.muse.app.core.designsystem.TurquoiseSubtle
+import ir.muse.app.core.update.AppUpdateInfo
+import ir.muse.app.core.update.AppUpdater
 import ir.muse.app.data.auth.AuthState
 import ir.muse.app.feature.auth.AuthScreen
 import ir.muse.app.feature.detail.DetailScreen
@@ -155,6 +157,15 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
     val accentName by container.userPreferences.accentColor.collectAsState(initial = "turquoise")
     val hasSeenTour by container.userPreferences.hasSeenTour.collectAsState(initial = true)
     var showTour by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var updateProgress by remember { mutableStateOf<Float?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (!BuildConfig.DEBUG) {
+            availableUpdate = AppUpdater.checkForUpdate()
+        }
+    }
 
     LaunchedEffect(hasSeenTour, authState) {
         if (!hasSeenTour && authState !is AuthState.Loading) {
@@ -312,6 +323,93 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize().background(CanvasObsidian)) {
+                        availableUpdate?.let { update ->
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { if (updateProgress == null) availableUpdate = null },
+                                containerColor = Surface2,
+                                title = {
+                                    Text(
+                                        text = "نسخه جدید میوز (${update.versionTag})",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(
+                                            text = if (update.releaseNotes.isNotBlank()) {
+                                                update.releaseNotes
+                                            } else {
+                                                "نسخه جدید با بهبود عملکرد و رفع اشکالات آماده نصب است. اطلاعات و کش آفلاین شما حفظ می‌شود."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary,
+                                        )
+                                        updateProgress?.let { progress ->
+                                            LinearProgressIndicator(
+                                                progress = { progress },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(6.dp)
+                                                    .clip(RoundedCornerShape(50)),
+                                                color = Turquoise,
+                                                trackColor = Surface1,
+                                            )
+                                            Text(
+                                                text = "در حال دانلود: ${(progress * 100).toInt()}٪",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Turquoise,
+                                            )
+                                        }
+                                        updateError?.let { err ->
+                                            Text(
+                                                text = err,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color(0xFFF87171),
+                                            )
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    androidx.compose.material3.TextButton(
+                                        enabled = updateProgress == null,
+                                        onClick = {
+                                            updateError = null
+                                            updateProgress = 0f
+                                            appScope.launch {
+                                                runCatching {
+                                                    val apk = AppUpdater.downloadApk(context, update) { p ->
+                                                        updateProgress = p
+                                                    }
+                                                    val launched = AppUpdater.installApk(context, apk)
+                                                    updateProgress = null
+                                                    if (launched) {
+                                                        availableUpdate = null
+                                                    } else {
+                                                        updateError = "لطفاً مجوز نصب از منابع ناشناس را فعال کرده و دوباره روی نصب بزنید."
+                                                    }
+                                                }.onFailure {
+                                                    updateProgress = null
+                                                    updateError = it.message ?: "خطا در دانلود نسخه جدید"
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text("دانلود و نصب", color = Turquoise, fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                                dismissButton = {
+                                    if (updateProgress == null) {
+                                        androidx.compose.material3.TextButton(
+                                            onClick = { availableUpdate = null },
+                                        ) {
+                                            Text("بعداً", color = TextSecondary)
+                                        }
+                                    }
+                                },
+                            )
+                        }
                         if (showTour) {
                             WelcomeTourDialog(
                                 onFinish = {
