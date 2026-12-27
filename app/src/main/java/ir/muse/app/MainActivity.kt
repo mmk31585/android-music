@@ -160,6 +160,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
+    var downloadedApkFile by remember { mutableStateOf<java.io.File?>(null) }
 
     LaunchedEffect(Unit) {
         if (!BuildConfig.DEBUG) {
@@ -347,6 +348,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             color = TextSecondary,
                                         )
                                         updateProgress?.let { progress ->
+                                            val pct = (progress * 100).toInt().coerceIn(0, 100)
                                             LinearProgressIndicator(
                                                 progress = { progress },
                                                 modifier = Modifier
@@ -357,7 +359,18 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                                 trackColor = Surface1,
                                             )
                                             Text(
-                                                text = "در حال دانلود: ${(progress * 100).toInt()}٪",
+                                                text = if (pct < 100) {
+                                                    "در حال دریافت فایل به‌روزرسانی ($pct٪) — لطفاً صبر کنید..."
+                                                } else {
+                                                    "دانلود کامل شد! در حال آماده‌سازی نصب..."
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Turquoise,
+                                            )
+                                        }
+                                        if (updateProgress == null && downloadedApkFile?.exists() == true && updateError == null) {
+                                            Text(
+                                                text = "فایل نسخه جدید آماده است. برای نصب روی دکمه زیر بزنید (بدون نیاز به دانلود مجدد).",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = Turquoise,
                                             )
@@ -366,43 +379,68 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             Text(
                                                 text = err,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = Color(0xFFF87171),
+                                                color = if (downloadedApkFile?.exists() == true) Color(0xFFFBBF24) else Color(0xFFF87171),
                                             )
                                         }
                                     }
                                 },
                                 confirmButton = {
+                                    val cachedReady = downloadedApkFile?.takeIf { it.exists() }
                                     androidx.compose.material3.TextButton(
                                         enabled = updateProgress == null,
                                         onClick = {
                                             updateError = null
+                                            // Already downloaded -> launch installer immediately without re-downloading
+                                            if (cachedReady != null) {
+                                                val launched = AppUpdater.installApk(context, cachedReady)
+                                                if (launched) {
+                                                    downloadedApkFile = null
+                                                    availableUpdate = null
+                                                } else {
+                                                    updateError = "مجوز نصب از منابع ناشناس فعال نیست. لطفاً مجوز را روشن کنید و دوباره «نصب نسخه جدید» را بزنید (فایل دوباره دانلود نمی‌شود)."
+                                                }
+                                                return@TextButton
+                                            }
                                             updateProgress = 0f
                                             appScope.launch {
                                                 runCatching {
                                                     val apk = AppUpdater.downloadApk(context, update) { p ->
                                                         updateProgress = p
                                                     }
+                                                    downloadedApkFile = apk
                                                     val launched = AppUpdater.installApk(context, apk)
                                                     updateProgress = null
                                                     if (launched) {
+                                                        downloadedApkFile = null
                                                         availableUpdate = null
                                                     } else {
-                                                        updateError = "لطفاً مجوز نصب از منابع ناشناس را فعال کرده و دوباره روی نصب بزنید."
+                                                        updateError = "فایل دانلود شد! لطفاً مجوز نصب از منابع ناشناس را فعال کنید و پس از بازگشت روی «نصب نسخه جدید» بزنید (بدون نیاز به دانلود مجدد)."
                                                     }
                                                 }.onFailure {
                                                     updateProgress = null
-                                                    updateError = it.message ?: "خطا در دانلود نسخه جدید"
+                                                    updateError = it.message ?: "خطا در دانلود نسخه جدید. لطفاً اتصال اینترنت را بررسی کنید."
                                                 }
                                             }
                                         },
                                     ) {
-                                        Text("دانلود و نصب", color = Turquoise, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = when {
+                                                updateProgress != null -> "در حال دانلود..."
+                                                cachedReady != null -> "نصب نسخه جدید"
+                                                else -> "دانلود و نصب"
+                                            },
+                                            color = Turquoise,
+                                            fontWeight = FontWeight.Bold,
+                                        )
                                     }
                                 },
                                 dismissButton = {
                                     if (updateProgress == null) {
                                         androidx.compose.material3.TextButton(
-                                            onClick = { availableUpdate = null },
+                                            onClick = {
+                                                downloadedApkFile = null
+                                                availableUpdate = null
+                                            },
                                         ) {
                                             Text("بعداً", color = TextSecondary)
                                         }
