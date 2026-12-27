@@ -126,3 +126,22 @@ val LyricsLineStyle = TextStyle(
     fontSize = 20.sp,
     lineHeight = 37.sp, // ~1.85x for Persian script readability
 )
+
+/**
+ * Refined Latin lyrics typography — avoids Vazirmatn's overly wide Latin metrics
+ * and applies crisp optical tracking & tighter line height for English lyrics.
+ */
+val LyricsLineStyleLatin = TextStyle(
+    fontFamily = FontFamily.SansSerif,
+    fontWeight = FontWeight.Bold,
+    fontSize = 21.sp,
+    lineHeight = 31.sp,
+    letterSpacing = (-0.25).sp,
+)
+
+private val PERSIAN_SCRIPT_REGEX = Regex("[\\u0600-\\u06FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
+
+fun isPersianText(text: String): Boolean = PERSIAN_SCRIPT_REGEX.containsMatchIn(text)
+
+fun lyricsStyleFor(text: String): TextStyle =
+    if (isPersianText(text)) LyricsLineStyle else LyricsLineStyleLatin

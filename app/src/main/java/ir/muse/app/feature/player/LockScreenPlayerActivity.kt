@@ -98,7 +98,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ir.muse.app.AppContainer
 import ir.muse.app.MuseApplication
-import ir.muse.app.core.designsystem.LyricsLineStyle
+import ir.muse.app.core.designsystem.lyricsStyleFor
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseTheme
 import ir.muse.app.core.designsystem.TextMuted
@@ -410,7 +410,7 @@ private fun LockScreenPlayerScreen(
                             )
                             Text(
                                 text = line.text,
-                                style = LyricsLineStyle.copy(
+                                style = lyricsStyleFor(line.text).copy(
                                     fontSize = 24.sp,
                                     lineHeight = 38.sp,
                                     textDirection = TextDirection.Content,
@@ -540,7 +540,7 @@ private fun LockScreenPlayerScreen(
                                             )
                                             Text(
                                                 text = activeText,
-                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                style = lyricsStyleFor(activeText).copy(
                                                     fontSize = 25.sp,
                                                     lineHeight = 36.sp,
                                                     textDirection = TextDirection.Content,

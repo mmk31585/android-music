@@ -114,7 +114,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.muse.app.core.designsystem.DangerCoral
 import ir.muse.app.core.designsystem.DangerSubtle
-import ir.muse.app.core.designsystem.LyricsLineStyle
+import ir.muse.app.core.designsystem.lyricsStyleFor
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.core.designsystem.SaffronAmber
@@ -1045,7 +1045,7 @@ fun FullscreenPlayerScreen(
                                     val isActive = idx == activeIndex
                                     Text(
                                         text = line.text,
-                                        style = LyricsLineStyle.copy(
+                                        style = lyricsStyleFor(line.text).copy(
                                             textDirection = TextDirection.Content,
                                             textAlign = TextAlign.Center,
                                         ),
