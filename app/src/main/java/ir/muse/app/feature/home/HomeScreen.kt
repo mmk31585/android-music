@@ -100,7 +100,6 @@ fun HomeScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
-    var selectedMood by remember { mutableStateOf("همه") }
     var actionTrack by remember { mutableStateOf<Track?>(null) }
     val colorScheme = MaterialTheme.colorScheme
 
@@ -207,41 +206,6 @@ fun HomeScreen(
                         .border(1.dp, colorScheme.outlineVariant, CircleShape),
                 ) {
                     Icon(Icons.Rounded.Person, contentDescription = "پروفایل", tint = colorScheme.onBackground)
-                }
-            }
-        }
-
-        // Quick Mood / Filter Chips
-        item {
-            val moodChips = remember(isGuest) {
-                buildList {
-                    add("همه")
-                    if (!isGuest) add("برای تو")
-                    add("پرانرژی")
-                    add("آرام و شبانه")
-                    add("تازه‌ها")
-                }
-            }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(moodChips, key = { "mood_$it" }) { chip ->
-                    val selected = selectedMood == chip
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh)
-                            .clickable { selectedMood = chip }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                    ) {
-                        Text(
-                            text = chip,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
             }
         }
@@ -367,7 +331,7 @@ fun HomeScreen(
                 }
             }
 
-            if (data.popular.isNotEmpty() && (selectedMood == "همه" || selectedMood == "پرانرژی")) {
+            if (data.popular.isNotEmpty()) {
                 item {
                     MuseSectionHeader(
                         title = "محبوب‌ترین‌ها",
