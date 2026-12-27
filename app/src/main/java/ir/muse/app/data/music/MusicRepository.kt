@@ -260,11 +260,17 @@ class MusicRepository(
         api.getPopular(limit = limit).data.orEmpty().map { it.toDomain() }.distinctBy { it.id }
     }
 
-    suspend fun resolvePlaybackTrack(trackId: String): Result<Track> = runCatching {
-        trackMetaCache[trackId]?.let { return@runCatching it }
+    suspend fun resolvePlaybackTrack(trackId: String, forceRefresh: Boolean = false): Result<Track> = runCatching {
+        if (!forceRefresh) {
+            trackMetaCache[trackId]
+                ?.takeIf { !it.streamUrl.isNullOrBlank() }
+                ?.let { return@runCatching it }
+        }
         val res = api.getPlaybackTrack(trackId)
         val domain = (res.data ?: error(res.message ?: "آهنگ یافت نشد.")).toDomain()
-        trackMetaCache[trackId] = domain
+        if (!domain.streamUrl.isNullOrBlank()) {
+            trackMetaCache[trackId] = domain
+        }
         domain
     }
 

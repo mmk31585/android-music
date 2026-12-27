@@ -88,21 +88,29 @@ private fun extractVibrantColor(bitmap: Bitmap): Color? {
     var bestR = 0
     var bestG = 0
     var bestB = 0
+    var sumR = 0L
+    var sumG = 0L
+    var sumB = 0L
+    var count = 0
 
-    for (y in 0 until bitmap.height step 2) {
-        for (x in 0 until bitmap.width step 2) {
+    for (y in 0 until bitmap.height) {
+        for (x in 0 until bitmap.width) {
             val px = bitmap.getPixel(x, y)
             val a = (px ushr 24) and 0xFF
             if (a < 180) continue
             val r = (px shr 16) and 0xFF
             val g = (px shr 8) and 0xFF
             val b = px and 0xFF
+            sumR += r
+            sumG += g
+            sumB += b
+            count++
             android.graphics.Color.RGBToHSV(r, g, b, hsv)
             val sat = hsv[1]
             val valBright = hsv[2]
             // Prefer saturated mid-to-bright colors readable on obsidian backgrounds
-            if (sat < 0.25f || valBright < 0.30f) continue
-            val score = sat * 0.7f + valBright * 0.3f
+            if (sat < 0.16f || valBright < 0.22f) continue
+            val score = sat * 0.72f + valBright * 0.28f
             if (score > bestScore) {
                 bestScore = score
                 bestR = r
@@ -111,11 +119,16 @@ private fun extractVibrantColor(bitmap: Bitmap): Color? {
             }
         }
     }
-    if (bestScore <= 0f) return null
+    if (bestScore <= 0f) {
+        if (count == 0) return null
+        bestR = (sumR / count).toInt()
+        bestG = (sumG / count).toInt()
+        bestB = (sumB / count).toInt()
+    }
 
     // Gently lift very dark shades so controls always pop on #07080B obsidian
     android.graphics.Color.RGBToHSV(bestR, bestG, bestB, hsv)
-    if (hsv[2] < 0.65f) hsv[2] = 0.72f
+    if (hsv[2] < 0.65f) hsv[2] = 0.74f
     if (hsv[1] > 0.85f) hsv[1] = 0.78f
     return Color(android.graphics.Color.HSVToColor(hsv))
 }

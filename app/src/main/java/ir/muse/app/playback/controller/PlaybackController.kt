@@ -263,7 +263,7 @@ class PlaybackController(
                 lastRetriedTrackId = current.id
                 _state.update { it.copy(isBuffering = true, error = null) }
                 scope.launch {
-                    val fresh = musicRepository.resolvePlaybackTrack(current.id)
+                    val fresh = musicRepository.resolvePlaybackTrack(current.id, forceRefresh = true)
                         .getOrNull()
                         ?.let { it.copy(isLiked = current.isLiked) }
                     val mc = controller
@@ -396,11 +396,26 @@ class PlaybackController(
             val effectiveQueue = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
             effectiveQueue.forEach { trackCache[it.id] = it }
 
-            val resolvedTrack = musicRepository.resolvePlaybackTrack(track.id)
+            var resolvedTrack = musicRepository.resolvePlaybackTrack(track.id)
                 .getOrNull()
                 ?.let { it.copy(isLiked = track.isLiked) }
                 ?: track
+            if (resolvedTrack.streamUrl.isNullOrBlank()) {
+                resolvedTrack = musicRepository.resolvePlaybackTrack(track.id, forceRefresh = true)
+                    .getOrNull()
+                    ?.let { it.copy(isLiked = track.isLiked) }
+                    ?: resolvedTrack
+            }
             if (queueGen != gen) return@launch
+            if (resolvedTrack.streamUrl.isNullOrBlank()) {
+                _state.update {
+                    it.copy(
+                        isBuffering = false,
+                        error = "فایل صوتی این آهنگ در دسترس نیست.",
+                    )
+                }
+                return@launch
+            }
             trackCache[resolvedTrack.id] = resolvedTrack
             saveLastPlayback(resolvedTrack.id, 0L)
 
