@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Swipe
@@ -27,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +51,7 @@ private data class TourStep(
     val icon: ImageVector,
     val title: String,
     val description: String,
+    val isPermissionStep: Boolean = false,
 )
 
 private val tourSteps = listOf(
@@ -71,10 +75,18 @@ private val tourSteps = listOf(
         title = "کش دائمی و پخش آفلاین",
         description = "آهنگ‌هایی که گوش می‌دهی در حافظه برنامه ذخیره می‌شوند و حتی بعد از آپدیت یا قطعی اینترنت هم سریع پخش می‌شوند.",
     ),
+    TourStep(
+        icon = Icons.Rounded.NotificationsActive,
+        title = "کنترل آهنگ روی صفحه قفل و اعلان‌ها",
+        description = "اگر می‌خواهی کنترل پخش، تغییر آهنگ، لایک و متن آهنگ را در نوار اعلان‌ها و صفحه قفل ببینی، اجازه دسترسی بده.",
+        isPermissionStep = true,
+    ),
 )
 
 @Composable
 fun WelcomeTourDialog(
+    hasTrackControlsAccess: Boolean = false,
+    onRequestTrackControlsAccess: () -> Unit = {},
     onFinish: () -> Unit,
 ) {
     var stepIndex by remember { mutableIntStateOf(0) }
@@ -131,6 +143,45 @@ fun WelcomeTourDialog(
                         color = colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
+                    if (current.isPermissionStep) {
+                        Spacer(Modifier.height(2.dp))
+                        if (hasTrackControlsAccess) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colorScheme.primary.copy(alpha = 0.14f))
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "دسترسی کنترل‌ها فعال است",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = onRequestTrackControlsAccess,
+                                shape = CircleShape,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text("فعال‌سازی کنترل‌های پخش")
+                            }
+                        }
+                    }
                 }
             }
 

@@ -109,18 +109,30 @@ private enum class MainTab { HOME, SEARCH, LIBRARY }
 
 class MainActivity : ComponentActivity() {
     private var openPlayerSignal by mutableStateOf(0)
+    private var hasNotificationPermission by mutableStateOf(false)
 
     private val notificationPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* system handles grant */ }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            hasNotificationPermission = granted
+        }
+
+    private fun checkNotificationPermission(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !checkNotificationPermission()) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            hasNotificationPermission = true
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        hasNotificationPermission = checkNotificationPermission()
         enableEdgeToEdge()
 
         if (intent?.getBooleanExtra(MusePlaybackService.EXTRA_OPEN_PLAYER, false) == true) {
@@ -131,8 +143,18 @@ class MainActivity : ComponentActivity() {
         container.playbackController.connect()
 
         setContent {
-            MuseAppRoot(container, openPlayerSignal)
+            MuseAppRoot(
+                container = container,
+                openPlayerSignal = openPlayerSignal,
+                hasTrackControlsAccess = hasNotificationPermission,
+                onRequestTrackControlsAccess = { requestNotificationPermission() },
+            )
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hasNotificationPermission = checkNotificationPermission()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -145,7 +167,12 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
+private fun MuseAppRoot(
+    container: AppContainer,
+    openPlayerSignal: Int,
+    hasTrackControlsAccess: Boolean,
+    onRequestTrackControlsAccess: () -> Unit,
+) {
     val authState by container.authRepository.authState.collectAsState()
     // Recomposition isolation: only observe trackId & presence at root so 500ms position ticks
     // never recompose Home, Search, Library, Detail, or NavigationBar.
@@ -450,6 +477,8 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                         }
                         if (showTour) {
                             WelcomeTourDialog(
+                                hasTrackControlsAccess = hasTrackControlsAccess,
+                                onRequestTrackControlsAccess = onRequestTrackControlsAccess,
                                 onFinish = {
                                     showTour = false
                                     appScope.launch { container.userPreferences.setHasSeenTour(true) }

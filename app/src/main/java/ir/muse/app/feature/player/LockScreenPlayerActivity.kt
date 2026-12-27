@@ -44,7 +44,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -55,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +89,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import ir.muse.app.AppContainer
 import ir.muse.app.MuseApplication
 import ir.muse.app.core.designsystem.LyricsLineStyle
@@ -91,8 +98,10 @@ import ir.muse.app.core.designsystem.MuseTheme
 import ir.muse.app.core.designsystem.TextMuted
 import ir.muse.app.data.music.LrcParser
 import ir.muse.app.domain.model.Lyrics
+import ir.muse.app.domain.model.Playlist
 import ir.muse.app.playback.service.MusePlaybackService
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -192,8 +201,22 @@ private fun LockScreenPlayerScreen(
     val colorScheme = MaterialTheme.colorScheme
     val accent = rememberTrackAccentColor(track.coverUrl, colorScheme.primary)
     val onAccent = contrastOnColor(accent)
+    val scope = rememberCoroutineScope()
+    val likedIds by musicRepository.likedTrackIds.collectAsState()
+    val isLiked = likedIds.contains(track.id)
     var showFullLyrics by remember { mutableStateOf(false) }
     var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
+    var showPlaylistPicker by remember { mutableStateOf(false) }
+    var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+    var isLoadingPlaylists by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(statusMessage) {
+        if (statusMessage != null) {
+            delay(2_200L)
+            statusMessage = null
+        }
+    }
 
     // Swipe-up drag to unlock phone / dismiss keyguard
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
@@ -301,8 +324,8 @@ private fun LockScreenPlayerScreen(
             Text(
                 text = clockText,
                 style = MaterialTheme.typography.displayMedium.copy(
-                    fontSize = 58.sp,
-                    lineHeight = 62.sp,
+                    fontSize = 46.sp,
+                    lineHeight = 50.sp,
                     fontFeatureSettings = "tnum",
                 ),
                 color = Color.White,
@@ -314,7 +337,7 @@ private fun LockScreenPlayerScreen(
                 color = Color.White.copy(alpha = 0.70f),
             )
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Main center area: Large Artwork + Title/Artist + Readable Lyrics OR Full Lyrics
             Box(
@@ -344,8 +367,8 @@ private fun LockScreenPlayerScreen(
                             Text(
                                 text = line.text,
                                 style = LyricsLineStyle.copy(
-                                    fontSize = if (isActive) 24.sp else 18.sp,
-                                    lineHeight = if (isActive) 38.sp else 30.sp,
+                                    fontSize = if (isActive) 28.sp else 20.sp,
+                                    lineHeight = if (isActive) 44.sp else 34.sp,
                                     textDirection = TextDirection.Content,
                                     textAlign = TextAlign.Center,
                                 ),
@@ -371,18 +394,18 @@ private fun LockScreenPlayerScreen(
                             url = track.coverUrl,
                             contentDescription = track.title,
                             modifier = Modifier
-                                .size(248.dp)
+                                .size(296.dp)
                                 .shadow(
-                                    elevation = 28.dp,
-                                    shape = RoundedCornerShape(32.dp),
-                                    ambientColor = accent.copy(alpha = 0.42f),
-                                    spotColor = accent.copy(alpha = 0.42f),
+                                    elevation = 32.dp,
+                                    shape = RoundedCornerShape(36.dp),
+                                    ambientColor = accent.copy(alpha = 0.45f),
+                                    spotColor = accent.copy(alpha = 0.45f),
                                 )
                                 .clickable(enabled = hasLyrics) { showFullLyrics = true },
-                            shape = RoundedCornerShape(32.dp),
-                            iconSize = 64.dp,
+                            shape = RoundedCornerShape(36.dp),
+                            iconSize = 72.dp,
                         )
-                        Spacer(Modifier.height(22.dp))
+                        Spacer(Modifier.height(16.dp))
                         Text(
                             text = track.title,
                             style = MaterialTheme.typography.headlineSmall.copy(
@@ -412,7 +435,7 @@ private fun LockScreenPlayerScreen(
                                 .padding(horizontal = 8.dp),
                         )
 
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(16.dp))
 
                         // Larger, readable line-by-line synced lyrics preview (tap to expand full lyrics)
                         val hasLiveLine = currentLyrics != null &&
@@ -421,11 +444,11 @@ private fun LockScreenPlayerScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(88.dp)
+                                .height(120.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .clipToBounds()
                                 .clickable(enabled = hasLyrics) { showFullLyrics = true }
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = 8.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             when {
@@ -445,26 +468,27 @@ private fun LockScreenPlayerScreen(
                                     ) { _ ->
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             if (!prevText.isNullOrBlank()) {
                                                 Text(
                                                     text = prevText,
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        fontSize = 13.sp,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontSize = 15.sp,
+                                                        lineHeight = 22.sp,
                                                         textDirection = TextDirection.Content,
                                                         textAlign = TextAlign.Center,
                                                     ),
-                                                    color = Color.White.copy(alpha = 0.36f),
+                                                    color = Color.White.copy(alpha = 0.44f),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                             Text(
                                                 text = activeText,
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontSize = 21.sp,
-                                                    lineHeight = 30.sp,
+                                                style = MaterialTheme.typography.titleLarge.copy(
+                                                    fontSize = 25.sp,
+                                                    lineHeight = 36.sp,
                                                     textDirection = TextDirection.Content,
                                                     textAlign = TextAlign.Center,
                                                 ),
@@ -477,12 +501,13 @@ private fun LockScreenPlayerScreen(
                                             if (!nextText.isNullOrBlank()) {
                                                 Text(
                                                     text = nextText,
-                                                    style = MaterialTheme.typography.bodySmall.copy(
-                                                        fontSize = 13.sp,
+                                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                                        fontSize = 15.sp,
+                                                        lineHeight = 22.sp,
                                                         textDirection = TextDirection.Content,
                                                         textAlign = TextAlign.Center,
                                                     ),
-                                                    color = Color.White.copy(alpha = 0.42f),
+                                                    color = Color.White.copy(alpha = 0.52f),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -505,14 +530,23 @@ private fun LockScreenPlayerScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // Clean One UI glass transport pill: ONLY Previous / Play-Pause / Next (no progress bar)
+            if (statusMessage != null) {
+                Text(
+                    text = statusMessage.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accent,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+
+            // One UI glass transport pill: Like / Previous / Play-Pause / Next / Add to Playlist
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(32.dp))
                     .background(Color.White.copy(alpha = 0.08f))
                     .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(32.dp))
-                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -522,19 +556,39 @@ private fun LockScreenPlayerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
+                            onClick = {
+                                scope.launch {
+                                    val result = musicRepository.toggleLikeTrack(track)
+                                    result.onSuccess { liked ->
+                                        statusMessage = if (liked) "به علاقه‌مندی‌ها اضافه شد" else "از علاقه‌مندی‌ها حذف شد"
+                                    }.onFailure {
+                                        statusMessage = "خطا در ثبت لایک"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
+                                tint = if (isLiked) accent else Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        IconButton(
                             onClick = { controller.skipPrevious() },
-                            modifier = Modifier.size(58.dp),
+                            modifier = Modifier.size(52.dp),
                         ) {
                             Icon(
                                 Icons.Rounded.SkipPrevious,
                                 contentDescription = "قبلی",
                                 tint = Color.White,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(34.dp),
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .size(70.dp)
+                                .size(68.dp)
                                 .clip(CircleShape)
                                 .background(accent)
                                 .clickable { controller.togglePlayPause() },
@@ -557,14 +611,141 @@ private fun LockScreenPlayerScreen(
                         }
                         IconButton(
                             onClick = { controller.skipNext() },
-                            modifier = Modifier.size(58.dp),
+                            modifier = Modifier.size(52.dp),
                         ) {
                             Icon(
                                 Icons.Rounded.SkipNext,
                                 contentDescription = "بعدی",
                                 tint = Color.White,
-                                modifier = Modifier.size(36.dp),
+                                modifier = Modifier.size(34.dp),
                             )
+                        }
+                        IconButton(
+                            onClick = {
+                                showPlaylistPicker = true
+                                isLoadingPlaylists = true
+                                scope.launch {
+                                    musicRepository.getMyPlaylists()
+                                        .onSuccess { playlists = it }
+                                        .onFailure { statusMessage = "دریافت پلی‌لیست‌ها ناموفق بود" }
+                                    isLoadingPlaylists = false
+                                }
+                            },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                contentDescription = "افزودن به پلی‌لیست",
+                                tint = Color.White.copy(alpha = 0.88f),
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showPlaylistPicker) {
+                Dialog(onDismissRequest = { showPlaylistPicker = false }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFF141922))
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "افزودن به پلی‌لیست",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        when {
+                            isLoadingPlaylists -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 20.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(24.dp),
+                                        color = accent,
+                                        strokeWidth = 2.dp,
+                                    )
+                                }
+                            }
+                            playlists.isEmpty() -> {
+                                Text(
+                                    text = "پلی‌لیستی پیدا نشد.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    modifier = Modifier.padding(vertical = 12.dp),
+                                )
+                            }
+                            else -> {
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(220.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    itemsIndexed(playlists, key = { _, pl -> pl.id }) { _, pl ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(Color.White.copy(alpha = 0.06f))
+                                                .clickable {
+                                                    showPlaylistPicker = false
+                                                    scope.launch {
+                                                        musicRepository.addTrackToPlaylist(pl.id, track.id)
+                                                            .onSuccess {
+                                                                statusMessage = "به «${pl.name}» اضافه شد"
+                                                            }
+                                                            .onFailure {
+                                                                statusMessage = "افزودن به پلی‌لیست ناموفق بود"
+                                                            }
+                                                    }
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = pl.name,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    text = "${pl.trackCount} آهنگ",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White.copy(alpha = 0.55f),
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = null,
+                                                tint = accent.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = { showPlaylistPicker = false }) {
+                                Text("بستن", color = Color.White.copy(alpha = 0.75f))
+                            }
                         }
                     }
                 }
