@@ -452,6 +452,25 @@ class PlaybackController(
         }
     }
 
+    private fun diversifyByArtist(tracks: List<Track>): List<Track> {
+        if (tracks.size <= 2) return tracks
+        val remaining = tracks.toMutableList()
+        val result = ArrayList<Track>(tracks.size)
+        var lastArtist = ""
+        while (remaining.isNotEmpty()) {
+            val pickIdx = if (lastArtist.isNotEmpty()) {
+                val idx = remaining.indexOfFirst { (it.artistId ?: it.artistName) != lastArtist }
+                if (idx >= 0) idx else 0
+            } else {
+                0
+            }
+            val chosen = remaining.removeAt(pickIdx)
+            result.add(chosen)
+            lastArtist = chosen.artistId ?: chosen.artistName
+        }
+        return result
+    }
+
     private fun expandQueueForMode(
         seedTrack: Track,
         mode: ShuffleMode,
@@ -460,23 +479,26 @@ class PlaybackController(
         expandJob?.cancel()
         val gen = queueGen
         expandJob = scope.launch {
-            val initialExistingIds = _state.value.queue.map { it.id }.toSet()
+            val initialExistingIds = (_state.value.queue.map { it.id } + _state.value.autoQueuedIds).toSet()
             val candidates: List<Track> = when (mode) {
                 ShuffleMode.CATALOG -> {
                     val pop = musicRepository.getPopularTracks(limit = 30).getOrDefault(emptyList())
                     val fresh = musicRepository.getNewReleasesPage(limit = 30).getOrNull()?.items.orEmpty()
-                    (pop + fresh).distinctBy { it.id }.filter { it.id !in initialExistingIds }.shuffled()
+                    diversifyByArtist(
+                        (pop + fresh).distinctBy { it.id }.filter { it.id !in initialExistingIds }.shuffled()
+                    )
                 }
                 else -> {
                     val similar = musicRepository.getSimilarTracks(seedTrack.id, limit = 20).getOrDefault(emptyList())
                         .filter { it.id !in initialExistingIds }
-                    if (similar.isNotEmpty()) {
-                        similar
+                    val fallback = if (similar.size < 10) {
+                        val pop = musicRepository.getPopularTracks(limit = 20).getOrDefault(emptyList())
+                        val fresh = musicRepository.getNewReleasesPage(limit = 15).getOrNull()?.items.orEmpty()
+                        (pop + fresh).distinctBy { it.id }.filter { it.id !in initialExistingIds }.shuffled()
                     } else {
-                        musicRepository.getPopularTracks(limit = 20).getOrDefault(emptyList())
-                            .filter { it.id !in initialExistingIds }
-                            .shuffled()
+                        emptyList()
                     }
+                    diversifyByArtist((similar + fallback).distinctBy { it.id })
                 }
             }
             if (queueGen != gen || candidates.isEmpty()) return@launch
@@ -701,6 +723,23 @@ class PlaybackController(
                     ) {
                         prefetchedForTrackId = currentId
                         prefetchNextTrack()
+                    }
+                    val curState = _state.value
+                    val remaining = curState.queue.size - 1 - curState.currentIndex
+                    val mode = curState.shuffleMode
+                    if (
+                        (mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG) &&
+                        remaining <= 2 &&
+                        expandJob?.isActive != true
+                    ) {
+                        val seed = curState.currentTrack
+                        if (seed != null) {
+                            expandQueueForMode(
+                                seedTrack = seed,
+                                mode = mode,
+                                playNextIfIdle = false,
+                            )
+                        }
                     }
                 }
                 delay(500L)
