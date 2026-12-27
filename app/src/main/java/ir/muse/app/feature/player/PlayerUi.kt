@@ -611,18 +611,10 @@ fun FullscreenPlayerScreen(
         label = "dismissY",
     )
 
-    // Swipe cover left/right offset: synchronous float state (zero coroutine churn)
-    var isCoverDragging by remember(track.id) { mutableStateOf(false) }
-    var coverDragXRaw by remember(track.id) { mutableFloatStateOf(0f) }
-    val animatedCoverXState = animateFloatAsState(
-        targetValue = coverDragXRaw,
-        animationSpec = if (isCoverDragging) {
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 10000f)
-        } else {
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
-        },
-        label = "coverX",
-    )
+    // Swipe cover left/right carousel offset using a single persistent Animatable
+    // so track switches glide off-screen seamlessly before swapping (zero jump/snap).
+    val coverDragX = remember { Animatable(0f) }
+    var isCoverSettling by remember { mutableStateOf(false) }
     val prevTrack = remember(state.queue, state.currentIndex) {
         state.queue.getOrNull(state.currentIndex - 1)
     }
@@ -843,10 +835,10 @@ fun FullscreenPlayerScreen(
             ) { tab ->
                 when (tab) {
                     PlayerTab.ARTWORK -> {
-                        // Artwork stays locked vertically; swipe left/right peeks & skips next/prev track; double-tap likes
-                        val dragPx = if (isCoverDragging) coverDragXRaw else animatedCoverXState.value
-                        val peekTrack = if (dragPx < -12f) nextTrack else if (dragPx > 12f) prevTrack else null
-                        val peekLabel = if (dragPx < -12f) "بعدی" else "قبلی"
+                        // Artwork stays locked vertically; swipe left/right glides smoothly to next/prev track; double-tap likes
+                        val dragPx = coverDragX.value
+                        val peekTrack = if (dragPx < -8f) nextTrack else if (dragPx > 8f) prevTrack else null
+                        val peekLabel = if (dragPx < -8f) "بعدی" else "قبلی"
                         BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -865,35 +857,69 @@ fun FullscreenPlayerScreen(
                                     )
                                 }
                                 .pointerInput(track.id, nextTrack?.id, prevTrack?.id) {
-                                    val threshold = size.width * 0.24f
+                                    val w = size.width.toFloat().coerceAtLeast(1f)
+                                    val threshold = w * 0.22f
                                     detectHorizontalDragGestures(
-                                        onDragStart = { isCoverDragging = true },
                                         onHorizontalDrag = { _, dragAmount ->
-                                            val raw = coverDragXRaw + dragAmount
-                                            val maxLeft = if (nextTrack != null) -size.width * 0.85f else -size.width * 0.14f
-                                            val maxRight = if (prevTrack != null) size.width * 0.85f else size.width * 0.14f
-                                            coverDragXRaw = raw.coerceIn(maxLeft, maxRight)
+                                            if (isCoverSettling) return@detectHorizontalDragGestures
+                                            val maxLeft = if (nextTrack != null) -w else -w * 0.14f
+                                            val maxRight = if (prevTrack != null) w else w * 0.14f
+                                            val nextVal = (coverDragX.value + dragAmount).coerceIn(maxLeft, maxRight)
+                                            coroutineScope.launch { coverDragX.snapTo(nextVal) }
                                         },
                                         onDragEnd = {
-                                            isCoverDragging = false
-                                            val dx = coverDragXRaw
+                                            if (isCoverSettling) return@detectHorizontalDragGestures
+                                            val dx = coverDragX.value
                                             when {
                                                 dx < -threshold && nextTrack != null -> {
-                                                    coverDragXRaw = 0f
-                                                    controller.skipNext()
+                                                    isCoverSettling = true
+                                                    coroutineScope.launch {
+                                                        coverDragX.animateTo(
+                                                            targetValue = -w,
+                                                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                                        )
+                                                        controller.skipNext()
+                                                        coverDragX.snapTo(0f)
+                                                        isCoverSettling = false
+                                                    }
                                                 }
                                                 dx > threshold && prevTrack != null -> {
-                                                    coverDragXRaw = 0f
-                                                    controller.skipPrevious()
+                                                    isCoverSettling = true
+                                                    coroutineScope.launch {
+                                                        coverDragX.animateTo(
+                                                            targetValue = w,
+                                                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                                        )
+                                                        controller.skipPrevious()
+                                                        coverDragX.snapTo(0f)
+                                                        isCoverSettling = false
+                                                    }
                                                 }
                                                 else -> {
-                                                    coverDragXRaw = 0f
+                                                    coroutineScope.launch {
+                                                        coverDragX.animateTo(
+                                                            targetValue = 0f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = 0.78f,
+                                                                stiffness = Spring.StiffnessMediumLow,
+                                                            ),
+                                                        )
+                                                    }
                                                 }
                                             }
                                         },
                                         onDragCancel = {
-                                            isCoverDragging = false
-                                            coverDragXRaw = 0f
+                                            if (!isCoverSettling) {
+                                                coroutineScope.launch {
+                                                    coverDragX.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = 0.78f,
+                                                            stiffness = Spring.StiffnessMediumLow,
+                                                        ),
+                                                    )
+                                                }
+                                            }
                                         },
                                     )
                                 },
@@ -902,36 +928,41 @@ fun FullscreenPlayerScreen(
                             val containerWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                             val dragFraction = (kotlin.math.abs(dragPx) / containerWidthPx).coerceIn(0f, 1f)
 
-                            // Adjacent track peek card sliding in from left/right edge
+                            // Adjacent track peek card — matches active cover size at progress=1 so handoff is seamless
                             if (peekTrack != null) {
-                                Column(
+                                Box(
                                     modifier = Modifier
                                         .graphicsLayer {
                                             val dir = if (dragPx < 0f) 1f else -1f
-                                            translationX = dragPx + dir * containerWidthPx * 0.90f
-                                            val s = 0.88f + dragFraction * 0.12f
+                                            translationX = dragPx + dir * containerWidthPx
+                                            val s = 0.90f + dragFraction * 0.10f
                                             scaleX = s
                                             scaleY = s
-                                            alpha = (0.35f + dragFraction * 0.65f).coerceIn(0f, 1f)
+                                            alpha = (0.45f + dragFraction * 0.55f).coerceIn(0f, 1f)
                                         },
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     MuseArtworkImage(
                                         url = peekTrack.coverUrl,
                                         contentDescription = peekTrack.title,
                                         modifier = Modifier
-                                            .fillMaxWidth(0.88f)
+                                            .fillMaxWidth(0.98f)
                                             .aspectRatio(1f),
                                         shape = RoundedCornerShape(28.dp),
-                                        iconSize = 52.dp,
+                                        iconSize = 64.dp,
                                     )
                                     Text(
                                         text = "$peekLabel: ${peekTrack.title}",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = colorScheme.onSurfaceVariant,
+                                        color = Color.White.copy(alpha = (1f - dragFraction).coerceIn(0f, 0.92f)),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 14.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.58f))
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
                                     )
                                 }
                             }
