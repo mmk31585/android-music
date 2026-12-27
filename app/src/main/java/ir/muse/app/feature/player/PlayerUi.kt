@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -1450,26 +1451,7 @@ fun FullscreenPlayerScreen(
                     val rng = java.util.Random(track.id.hashCode().toLong())
                     FloatArray(44) { 0.24f + rng.nextFloat() * 0.76f }
                 }
-                if (isDragging) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colorScheme.surfaceContainerHigh)
-                                .padding(horizontal = 10.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = formatDuration(displayedPositionMs),
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = accent,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                }
+                // Overlay seek-time bubble floats ABOVE the scrubber without shifting layout.
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1505,6 +1487,7 @@ fun FullscreenPlayerScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     val inactiveBarColor = Color.White.copy(alpha = 0.20f)
+                    val totalWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                     Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1526,13 +1509,45 @@ fun FullscreenPlayerScreen(
                                 cornerRadius = radius,
                             )
                         }
+                        if (isDragging) {
+                            val thumbX = (displayedProgress * size.width).coerceIn(2f, size.width - 2f)
+                            drawRoundRect(
+                                color = accent,
+                                topLeft = Offset(thumbX - 2.dp.toPx() / 2f, 0f),
+                                size = Size(2.dp.toPx(), size.height),
+                                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                            )
+                        }
+                    }
+                    if (isDragging) {
+                        val density = androidx.compose.ui.platform.LocalDensity.current.density
+                        val pillHalfEstimatePx = 30f * density
+                        val rawXPx = displayedProgress * totalWidthPx - pillHalfEstimatePx
+                        val clampedXPx = rawXPx.coerceIn(0f, (totalWidthPx - pillHalfEstimatePx * 2f).coerceAtLeast(0f))
+                        val offsetYPx = -(36f * density).toInt()
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .offset { androidx.compose.ui.unit.IntOffset(clampedXPx.toInt(), offsetYPx) }
+                                .clip(CircleShape)
+                                .background(Color(0xE6141922))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = formatDuration(displayedPositionMs),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = accent,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         formatDuration(displayedPositionMs),
                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colorScheme.onSurfaceVariant,
+                        color = if (isDragging) accent else colorScheme.onSurfaceVariant,
+                        fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Normal,
                     )
                     Text(
                         formatDuration(state.durationMs),

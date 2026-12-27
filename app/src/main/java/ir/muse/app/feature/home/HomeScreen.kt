@@ -551,7 +551,7 @@ fun HomeScreen(
                             items(suggestedArtists, key = { "art_${it.artistId}" }) { track ->
                                 Column(
                                     modifier = Modifier
-                                        .width(84.dp)
+                                        .width(96.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
                                             if (onOpenArtist != null) onOpenArtist(track.artistId)
@@ -559,16 +559,14 @@ fun HomeScreen(
                                         }
                                         .padding(vertical = 4.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     MuseArtworkImage(
                                         url = track.coverUrl,
                                         contentDescription = track.artistName,
-                                        modifier = Modifier
-                                            .size(72.dp)
-                                            .border(1.5.dp, colorScheme.primary.copy(alpha = 0.35f), CircleShape),
+                                        modifier = Modifier.size(86.dp),
                                         shape = CircleShape,
-                                        iconSize = 26.dp,
+                                        iconSize = 28.dp,
                                     )
                                     Text(
                                         text = track.artistName,
