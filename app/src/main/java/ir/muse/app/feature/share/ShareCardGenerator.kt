@@ -15,6 +15,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.text.Layout
 import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import androidx.core.content.FileProvider
 import ir.muse.app.domain.model.Track
@@ -92,18 +93,23 @@ object ShareCardGenerator {
 
     fun trackShareUrl(track: Track): String = "$SHARE_WEB_BASE/track/${track.id}"
 
+    private val RTL_REGEX = Regex("[\\u0600-\\u06FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
+
+    fun isRtlText(text: String): Boolean = RTL_REGEX.containsMatchIn(text)
+
     fun shareText(track: Track, lyricQuote: String? = null): String = buildString {
         if (!lyricQuote.isNullOrBlank()) {
             append("«")
             append(lyricQuote.trim())
             append("»\n\n")
         }
+        append("🎵 ")
         append(track.title)
         if (track.artistName.isNotBlank()) {
             append(" — ")
             append(track.artistName)
         }
-        append("\n")
+        append("\n🎧 شنیدن در میوز:\n")
         append(trackShareUrl(track))
     }
 
@@ -260,9 +266,60 @@ object ShareCardGenerator {
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vignettePaint)
 
         // Elevated rounded inner card (Spotify/SoundCloud style)
+        // Dynamically size the card height when lyrics are included so 1-line quotes
+        // never leave awkward empty space inside the card.
         val cardMarginX = 76f
-        val cardTop = if (format == ShareCardFormat.STORY) 210f else 96f
-        val cardBottom = h - (if (format == ShareCardFormat.STORY) 210f else 96f)
+        val innerPad = 64f
+        val quoteLines = lyricQuote
+            ?.split('\n')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        val hasQuote = quoteLines.isNotEmpty()
+
+        val quoteWidth = (w - cardMarginX * 2 - innerPad * 2).toInt()
+        val quoteFontSize = when {
+            !hasQuote -> 50f
+            quoteLines.size == 1 && lyricQuote!!.length <= 42 -> 58f
+            lyricQuote!!.length > 110 || quoteLines.size >= 4 -> 42f
+            else -> 50f
+        }
+        val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = theme.textPrimary
+            textSize = quoteFontSize
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val quoteLayouts = quoteLines.map { line ->
+            val rtl = isRtlText(line)
+            StaticLayout.Builder.obtain(line, 0, line.length, quotePaint, quoteWidth)
+                .setAlignment(if (rtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+                .setTextDirection(if (rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
+                .setLineSpacing(10f, 1.15f)
+                .setMaxLines(3)
+                .build()
+        }
+        val quoteGap = 20f
+        val totalQuoteHeight = if (quoteLayouts.isEmpty()) 0f else {
+            quoteLayouts.sumOf { it.height }.toFloat() + quoteGap * (quoteLayouts.size - 1)
+        }
+
+        val maxCardTop = if (format == ShareCardFormat.STORY) 210f else 96f
+        val maxCardBottom = h - (if (format == ShareCardFormat.STORY) 210f else 96f)
+        val waveformReserve = if (includeWaveform) 120f else 0f
+        val footerReserve = 120f
+        val cardTop: Float
+        val cardBottom: Float
+        if (hasQuote) {
+            val miniArt = 132f
+            val desiredHeight = (innerPad + miniArt + 58f + totalQuoteHeight + 58f + waveformReserve + footerReserve)
+                .coerceIn(580f, maxCardBottom - maxCardTop)
+            cardTop = (h - desiredHeight) / 2f
+            cardBottom = cardTop + desiredHeight
+        } else {
+            cardTop = maxCardTop
+            cardBottom = maxCardBottom
+        }
+
         val cardRect = RectF(cardMarginX, cardTop, w - cardMarginX, cardBottom)
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (theme == ShareCardTheme.COVER) Color.argb(232, 16, 20, 28) else theme.cardBg
@@ -278,11 +335,10 @@ object ShareCardGenerator {
         }
         canvas.drawRoundRect(cardRect, 56f, 56f, borderPaint)
 
-        val innerPad = 64f
         var cursorY = cardTop + innerPad
 
         // Cover artwork row (large centered if no lyric quote, compact header if lyric quote is featured)
-        if (lyricQuote == null) {
+        if (!hasQuote) {
             val artSize = (cardRect.width() - innerPad * 2).coerceAtMost(620f)
             val artLeft = (w - artSize) / 2f
             val artRect = RectF(artLeft, cursorY, artLeft + artSize, cursorY + artSize)
@@ -290,6 +346,7 @@ object ShareCardGenerator {
             cursorY += artSize + 52f
 
             // Track title
+            val titleRtl = isRtlText(track.title)
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textPrimary
                 textSize = 54f
@@ -299,6 +356,7 @@ object ShareCardGenerator {
                 track.title, 0, track.title.length, titlePaint, (cardRect.width() - innerPad * 2).toInt(),
             )
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(if (titleRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
                 .setMaxLines(2)
                 .build()
             canvas.save()
@@ -309,6 +367,7 @@ object ShareCardGenerator {
 
             // Artist name
             val artistText = track.artistName.ifBlank { "MUSE" }
+            val artistRtl = isRtlText(artistText)
             val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textSecondary
                 textSize = 36f
@@ -317,6 +376,7 @@ object ShareCardGenerator {
                 artistText, 0, artistText.length, artistPaint, (cardRect.width() - innerPad * 2).toInt(),
             )
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(if (artistRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
                 .setMaxLines(1)
                 .build()
             canvas.save()
@@ -325,12 +385,19 @@ object ShareCardGenerator {
             canvas.restore()
             cursorY += artistLayout.height + 44f
         } else {
-            // Compact Spotify-style header: mini cover + title + artist
+            // Compact Spotify-style header: mini cover + title + artist (auto BiDi)
+            val headerRtl = isRtlText(quoteLines.first())
             val miniArt = 132f
-            val artRect = RectF(cardRect.right - innerPad - miniArt, cursorY, cardRect.right - innerPad, cursorY + miniArt)
+            val artRect = if (headerRtl) {
+                RectF(cardRect.right - innerPad - miniArt, cursorY, cardRect.right - innerPad, cursorY + miniArt)
+            } else {
+                RectF(cardRect.left + innerPad, cursorY, cardRect.left + innerPad + miniArt, cursorY + miniArt)
+            }
             drawArtwork(canvas, cover, track.title, artRect, 24f, theme)
 
             val metaWidth = (cardRect.width() - innerPad * 2 - miniArt - 28f).toInt()
+            val metaLeft = if (headerRtl) cardRect.left + innerPad else artRect.right + 28f
+            val titleRtl = isRtlText(track.title)
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textPrimary
                 textSize = 40f
@@ -339,53 +406,45 @@ object ShareCardGenerator {
             val titleLayout = StaticLayout.Builder.obtain(
                 track.title, 0, track.title.length, titlePaint, metaWidth,
             )
-                .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+                .setAlignment(if (headerRtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+                .setTextDirection(if (titleRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
                 .setMaxLines(1)
                 .build()
             canvas.save()
-            canvas.translate(cardRect.left + innerPad, cursorY + 18f)
+            canvas.translate(metaLeft, cursorY + 18f)
             titleLayout.draw(canvas)
             canvas.restore()
 
+            val artistText = track.artistName.ifBlank { "MUSE" }
+            val artistRtl = isRtlText(artistText)
             val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = theme.textSecondary
                 textSize = 30f
             }
-            val artistText = track.artistName.ifBlank { "MUSE" }
             val artistLayout = StaticLayout.Builder.obtain(
                 artistText, 0, artistText.length, artistPaint, metaWidth,
             )
-                .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+                .setAlignment(if (headerRtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+                .setTextDirection(if (artistRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
                 .setMaxLines(1)
                 .build()
             canvas.save()
-            canvas.translate(cardRect.left + innerPad, cursorY + 74f)
+            canvas.translate(metaLeft, cursorY + 74f)
             artistLayout.draw(canvas)
             canvas.restore()
 
-            cursorY += miniArt + 64f
+            cursorY += miniArt + 58f
 
-            // Featured lyric quote block
-            val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.textPrimary
-                textSize = if (lyricQuote.length > 90) 44f else 54f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            // Featured lyric quote block — each line uses its own BiDi direction (EN LTR / FA RTL)
+            var ly = cursorY
+            quoteLayouts.forEachIndexed { idx, layout ->
+                canvas.save()
+                canvas.translate(cardRect.left + innerPad, ly)
+                layout.draw(canvas)
+                canvas.restore()
+                ly += layout.height + if (idx < quoteLayouts.lastIndex) quoteGap else 0f
             }
-            val quoteWidth = (cardRect.width() - innerPad * 2).toInt()
-            val quoteLayout = StaticLayout.Builder.obtain(
-                lyricQuote, 0, lyricQuote.length, quotePaint, quoteWidth,
-            )
-                .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
-                .setLineSpacing(14f, 1.15f)
-                .setMaxLines(6)
-                .build()
-            val quoteAreaBottom = cardBottom - (if (includeWaveform) 230f else 150f)
-            val centeredY = (cursorY + quoteAreaBottom - quoteLayout.height) / 2f
-            canvas.save()
-            canvas.translate(cardRect.left + innerPad, centeredY.coerceAtLeast(cursorY))
-            quoteLayout.draw(canvas)
-            canvas.restore()
-            cursorY = quoteAreaBottom
+            cursorY = ly
         }
 
         // Optional SoundCloud-style waveform strip

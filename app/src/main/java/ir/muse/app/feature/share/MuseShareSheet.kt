@@ -4,6 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,7 +47,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,10 +62,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.domain.model.Track
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -77,8 +87,29 @@ fun MuseShareSheet(
     var selectedFormat by remember { mutableStateOf(ShareCardFormat.STORY) }
     var includeCover by remember { mutableStateOf(true) }
     var includeWaveform by remember { mutableStateOf(true) }
-    var selectedLyric by remember { mutableStateOf(initialLyricLine?.takeIf { it.isNotBlank() }) }
+    var animateLyrics by remember { mutableStateOf(true) }
+    var selectedLyrics by remember {
+        mutableStateOf(
+            initialLyricLine?.trim()?.takeIf { it.isNotEmpty() }?.let { listOf(it) } ?: emptyList(),
+        )
+    }
+    var animatedLineIndex by remember { mutableIntStateOf(0) }
     var isGenerating by remember { mutableStateOf(false) }
+
+    val selectedLyricQuote: String? = remember(selectedLyrics) {
+        selectedLyrics.takeIf { it.isNotEmpty() }?.joinToString("\n")
+    }
+
+    LaunchedEffect(animateLyrics, selectedLyrics) {
+        if (!animateLyrics || selectedLyrics.size <= 1) {
+            animatedLineIndex = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(1_600L)
+            animatedLineIndex = (animatedLineIndex + 1) % selectedLyrics.size
+        }
+    }
 
     val availableLyrics = remember(lyricLines, initialLyricLine) {
         buildList {
@@ -165,15 +196,43 @@ fun MuseShareSheet(
                         }
                     }
 
-                    if (!selectedLyric.isNullOrBlank()) {
-                        Text(
-                            text = selectedLyric!!,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color(selectedTheme.textPrimary),
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (selectedLyrics.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            selectedLyrics.forEachIndexed { idx, line ->
+                                val isRtl = ShareCardGenerator.isRtlText(line)
+                                val isHighlighted = !animateLyrics || selectedLyrics.size == 1 || idx == animatedLineIndex
+                                val lineColor by animateColorAsState(
+                                    targetValue = if (isHighlighted) {
+                                        Color(selectedTheme.textPrimary)
+                                    } else {
+                                        Color(selectedTheme.textSecondary).copy(alpha = 0.55f)
+                                    },
+                                    animationSpec = tween(280),
+                                    label = "shareLyricHighlight",
+                                )
+                                AnimatedContent(
+                                    targetState = line,
+                                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                                    label = "shareLyricLine",
+                                ) { text ->
+                                    Text(
+                                        text = text,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr,
+                                            textAlign = if (isRtl) TextAlign.Right else TextAlign.Left,
+                                        ),
+                                        color = lineColor,
+                                        fontWeight = if (isHighlighted) FontWeight.ExtraBold else FontWeight.Medium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     if (includeWaveform) {
@@ -269,27 +328,45 @@ fun MuseShareSheet(
                 }
             }
 
-            // Optional lyric quote picker (Spotify style)
+            // Optional multi-line lyric quote picker (Spotify style)
             if (availableLyrics.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "انتخاب خط متن ترانه (اختیاری):",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "انتخاب خط متن (حداکثر ۴ خط):",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurfaceVariant,
+                        )
+                        if (selectedLyrics.size > 1) {
+                            ToggleChip(label = "انیمیشن متن", selected = animateLyrics) {
+                                animateLyrics = !animateLyrics
+                            }
+                        }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        ToggleChip(label = "بدون متن", selected = selectedLyric == null) {
-                            selectedLyric = null
+                        ToggleChip(label = "بدون متن", selected = selectedLyrics.isEmpty()) {
+                            selectedLyrics = emptyList()
                         }
                         availableLyrics.forEach { line ->
+                            val isSelected = line in selectedLyrics
                             ToggleChip(
                                 label = line.take(36),
-                                selected = selectedLyric == line,
+                                selected = isSelected,
                             ) {
-                                selectedLyric = if (selectedLyric == line) null else line
+                                selectedLyrics = if (isSelected) {
+                                    selectedLyrics.filterNot { it == line }
+                                } else if (selectedLyrics.size < 4) {
+                                    selectedLyrics + line
+                                } else {
+                                    selectedLyrics.drop(1) + line
+                                }
                             }
                         }
                     }
@@ -310,13 +387,13 @@ fun MuseShareSheet(
                                 format = selectedFormat,
                                 includeCover = includeCover,
                                 includeWaveform = includeWaveform,
-                                lyricQuote = selectedLyric,
+                                lyricQuote = selectedLyricQuote,
                             )
-                            ShareCardGenerator.launchImageShare(context, uri, track, selectedLyric)
+                            ShareCardGenerator.launchImageShare(context, uri, track, selectedLyricQuote)
                             onDismiss()
                         }.onFailure {
                             Toast.makeText(context, "ساخت کارت تصویر ناموفق بود؛ لینک متنی ارسال می‌شود.", Toast.LENGTH_SHORT).show()
-                            ShareCardGenerator.launchTextShare(context, track, selectedLyric)
+                            ShareCardGenerator.launchTextShare(context, track, selectedLyricQuote)
                             onDismiss()
                         }
                         isGenerating = false
@@ -363,7 +440,7 @@ fun MuseShareSheet(
                 }
                 OutlinedButton(
                     onClick = {
-                        ShareCardGenerator.launchTextShare(context, track, selectedLyric)
+                        ShareCardGenerator.launchTextShare(context, track, selectedLyricQuote)
                         onDismiss()
                     },
                     modifier = Modifier.weight(1f).height(46.dp),
