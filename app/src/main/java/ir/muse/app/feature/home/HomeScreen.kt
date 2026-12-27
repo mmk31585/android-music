@@ -114,6 +114,7 @@ fun HomeScreen(
     var showNotifications by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
     var unreadCount by remember { mutableIntStateOf(0) }
+    var selectedMoodKey by remember { mutableStateOf<String?>(null) }
     val colorScheme = MaterialTheme.colorScheme
 
     LaunchedEffect(notificationApi, isGuest, reloadKey) {
@@ -396,10 +397,7 @@ fun HomeScreen(
             }
 
             // Minimal Mood Explorer block strip (mirrors frontend PageAIMoodExplorer.vue)
-            val moodPool = remember(data, randomTracks) {
-                (data.forYou + data.popular + data.newReleases + randomTracks).distinctBy { it.id }
-            }
-            var selectedMoodKey by remember { mutableStateOf<String?>(null) }
+            val moodPool = (data.forYou + data.popular + data.newReleases + randomTracks).distinctBy { it.id }
             if (moodPool.isNotEmpty()) {
                 val moments = listOf(
                     Triple("chill", "شبانه و آرام", "اتمسفریک · نرم") to Color(0xFF334155),

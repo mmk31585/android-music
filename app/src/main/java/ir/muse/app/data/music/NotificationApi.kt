@@ -1,6 +1,6 @@
 package ir.muse.app.data.music
 
-import ir.muse.app.core.network.MuseEnvelope
+import ir.muse.app.core.network.ApiEnvelope
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import retrofit2.http.GET
@@ -35,14 +35,14 @@ interface NotificationApi {
     suspend fun listNotifications(
         @Query("limit") limit: Int = 20,
         @Query("offset") offset: Int = 0,
-    ): MuseEnvelope<NotificationListData>
+    ): ApiEnvelope<NotificationListData>
 
     @GET("notifications/unread-count")
-    suspend fun unreadCount(): MuseEnvelope<UnreadCountData>
+    suspend fun unreadCount(): ApiEnvelope<UnreadCountData>
 
     @POST("notifications/{id}/read")
-    suspend fun markAsRead(@Path("id") id: String): MuseEnvelope<Unit>
+    suspend fun markAsRead(@Path("id") id: String): ApiEnvelope<Unit>
 
     @POST("notifications/read-all")
-    suspend fun markAllAsRead(): MuseEnvelope<Unit>
+    suspend fun markAllAsRead(): ApiEnvelope<Unit>
 }
