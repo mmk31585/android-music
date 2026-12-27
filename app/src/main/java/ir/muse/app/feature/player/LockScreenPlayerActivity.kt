@@ -12,11 +12,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -79,6 +84,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -340,13 +346,21 @@ private fun LockScreenPlayerScreen(
             Spacer(Modifier.height(14.dp))
 
             // Main center area: Large Artwork + Title/Artist + Readable Lyrics OR Full Lyrics
-            Box(
+            AnimatedContent(
+                targetState = showFullLyrics && currentLyrics != null && currentLyrics.lines.isNotEmpty(),
+                transitionSpec = {
+                    (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(260, easing = FastOutSlowInEasing))) togetherWith
+                        (fadeOut(tween(180, easing = FastOutSlowInEasing)) +
+                            scaleOut(targetScale = 0.96f, animationSpec = tween(180, easing = FastOutSlowInEasing)))
+                },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
-            ) {
-                if (showFullLyrics && currentLyrics != null && currentLyrics.lines.isNotEmpty()) {
+                label = "lockLyricsMode",
+            ) { isFullLyricsMode ->
+                if (isFullLyricsMode && currentLyrics != null && currentLyrics.lines.isNotEmpty()) {
                     val hasTimestamps = currentLyrics.isSynced
                     val listState = rememberLazyListState()
                     LaunchedEffect(liveIndex, hasTimestamps) {
@@ -359,29 +373,60 @@ private fun LockScreenPlayerScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .clickable { showFullLyrics = false },
-                        contentPadding = PaddingValues(vertical = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        contentPadding = PaddingValues(vertical = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         itemsIndexed(currentLyrics.lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
                             val isActive = hasTimestamps && idx == liveIndex
+                            val distance = if (hasTimestamps && liveIndex >= 0) kotlin.math.abs(idx - liveIndex) else 0
+                            // GPU-only scale & alpha animations prevent text relayout jank when lines change.
+                            val lineScale by animateFloatAsState(
+                                targetValue = when {
+                                    !hasTimestamps -> 1f
+                                    isActive -> 1.08f
+                                    else -> 0.94f
+                                },
+                                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                label = "lockLineScale",
+                            )
+                            val lineAlpha by animateFloatAsState(
+                                targetValue = when {
+                                    !hasTimestamps -> 0.92f
+                                    isActive -> 1f
+                                    distance == 1 -> 0.56f
+                                    else -> 0.30f
+                                },
+                                animationSpec = tween(280, easing = FastOutSlowInEasing),
+                                label = "lockLineAlpha",
+                            )
+                            val lineColor by animateColorAsState(
+                                targetValue = when {
+                                    !hasTimestamps -> Color.White.copy(alpha = 0.92f)
+                                    isActive -> accent
+                                    else -> Color.White
+                                },
+                                animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                label = "lockLineColor",
+                            )
                             Text(
                                 text = line.text,
                                 style = LyricsLineStyle.copy(
-                                    fontSize = if (isActive) 28.sp else 20.sp,
-                                    lineHeight = if (isActive) 44.sp else 34.sp,
+                                    fontSize = 24.sp,
+                                    lineHeight = 38.sp,
                                     textDirection = TextDirection.Content,
                                     textAlign = TextAlign.Center,
                                 ),
-                                color = when {
-                                    !hasTimestamps -> Color.White.copy(alpha = 0.92f)
-                                    isActive -> accent
-                                    else -> TextMuted
-                                },
+                                color = lineColor,
                                 fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .graphicsLayer {
+                                        scaleX = lineScale
+                                        scaleY = lineScale
+                                        alpha = lineAlpha
+                                    }
                                     .clickable(enabled = hasTimestamps) { controller.seekTo(line.timeMs) }
-                                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                                    .padding(horizontal = 18.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -441,10 +486,11 @@ private fun LockScreenPlayerScreen(
                         val hasLiveLine = currentLyrics != null &&
                             currentLyrics.isSynced &&
                             liveIndex in currentLyrics.lines.indices
+                        val lyricEase = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(120.dp)
+                                .height(126.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .clipToBounds()
                                 .clickable(enabled = hasLyrics) { showFullLyrics = true }
@@ -455,35 +501,43 @@ private fun LockScreenPlayerScreen(
                                 hasLiveLine -> {
                                     val lines = currentLyrics.lines
                                     val safeIndex = liveIndex.coerceIn(0, lines.lastIndex)
-                                    val prevText = lines.getOrNull(safeIndex - 1)?.text
-                                    val activeText = lines.getOrNull(safeIndex)?.text.orEmpty()
-                                    val nextText = lines.getOrNull(safeIndex + 1)?.text
                                     AnimatedContent(
                                         targetState = safeIndex,
                                         transitionSpec = {
-                                            (fadeIn(tween(220)) + slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 }) togetherWith
-                                                (fadeOut(tween(180)) + slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { -it / 2 })
+                                            val forward = targetState >= initialState
+                                            val enterOffset: (Int) -> Int = { h -> if (forward) h / 3 else -h / 3 }
+                                            val exitOffset: (Int) -> Int = { h -> if (forward) -h / 3 else h / 3 }
+                                            (fadeIn(tween(320, easing = lyricEase)) +
+                                                slideInVertically(tween(380, easing = lyricEase), enterOffset)) togetherWith
+                                                (fadeOut(tween(220, easing = lyricEase)) +
+                                                    slideOutVertically(tween(300, easing = lyricEase), exitOffset)) using
+                                                SizeTransform(clip = false)
                                         },
                                         label = "lockLyricPreview",
-                                    ) { _ ->
+                                    ) { animatedIdx ->
+                                        // Use animatedIdx (NOT outer safeIndex) so exiting & entering lines
+                                        // display their own true text during the transition.
+                                        val prevText = lines.getOrNull(animatedIdx - 1)?.text.orEmpty()
+                                        val activeText = lines.getOrNull(animatedIdx)?.text.orEmpty()
+                                        val nextText = lines.getOrNull(animatedIdx + 1)?.text.orEmpty()
                                         Column(
+                                            modifier = Modifier.fillMaxWidth(),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            if (!prevText.isNullOrBlank()) {
-                                                Text(
-                                                    text = prevText,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                                        fontSize = 15.sp,
-                                                        lineHeight = 22.sp,
-                                                        textDirection = TextDirection.Content,
-                                                        textAlign = TextAlign.Center,
-                                                    ),
-                                                    color = Color.White.copy(alpha = 0.44f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
+                                            Text(
+                                                text = prevText.ifBlank { " " },
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontSize = 15.sp,
+                                                    lineHeight = 22.sp,
+                                                    textDirection = TextDirection.Content,
+                                                    textAlign = TextAlign.Center,
+                                                ),
+                                                color = Color.White.copy(alpha = if (prevText.isBlank()) 0f else 0.44f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
                                             Text(
                                                 text = activeText,
                                                 style = MaterialTheme.typography.titleLarge.copy(
@@ -498,20 +552,19 @@ private fun LockScreenPlayerScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
-                                            if (!nextText.isNullOrBlank()) {
-                                                Text(
-                                                    text = nextText,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                                        fontSize = 15.sp,
-                                                        lineHeight = 22.sp,
-                                                        textDirection = TextDirection.Content,
-                                                        textAlign = TextAlign.Center,
-                                                    ),
-                                                    color = Color.White.copy(alpha = 0.52f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
+                                            Text(
+                                                text = nextText.ifBlank { " " },
+                                                style = MaterialTheme.typography.bodyMedium.copy(
+                                                    fontSize = 15.sp,
+                                                    lineHeight = 22.sp,
+                                                    textDirection = TextDirection.Content,
+                                                    textAlign = TextAlign.Center,
+                                                ),
+                                                color = Color.White.copy(alpha = if (nextText.isBlank()) 0f else 0.52f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
                                         }
                                     }
                                 }
