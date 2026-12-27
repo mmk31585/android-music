@@ -1,5 +1,10 @@
 package ir.muse.app.feature.search
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -241,12 +246,20 @@ fun SearchScreen(
             ),
         )
 
-        if (searching) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.5.dp).clip(CircleShape),
-                color = colorScheme.primary,
-                trackColor = colorScheme.surfaceContainerHigh,
-            )
+        // Reserve fixed vertical height so loading bar never jumps layout
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(3.dp),
+        ) {
+            if (searching) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                    color = colorScheme.primary,
+                    trackColor = colorScheme.surfaceContainerHigh,
+                )
+            }
         }
 
         if (query.trim().length >= 2 && totalCount > 0 && error == null) {

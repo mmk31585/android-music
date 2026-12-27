@@ -1,5 +1,8 @@
 package ir.muse.app.feature.home
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -248,6 +251,57 @@ fun HomeScreen(
                         track = hero,
                         onPlay = { onPlayTrack(hero, heroQueue) },
                     )
+                }
+            }
+
+            // Interactive Mood Moments strip (matches frontend MoodMomentsSection)
+            val moodPool = (data.forYou + data.popular + data.newReleases + randomTracks).distinctBy { it.id }
+            if (moodPool.isNotEmpty()) {
+                val moments = listOf(
+                    "شبانه و آرام" to Color(0xFF334155),
+                    "پرانرژی" to Color(0xFFD97706),
+                    "تمرکز" to Color(0xFF0F766E),
+                    "نوستالژی" to Color(0xFF6D28D9),
+                    "کشف تازه" to Color(0xFFBE123C),
+                )
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MuseSectionHeader(title = "حال‌وهوای لحظه‌ای")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(moments.size, key = { "mm_$it" }) { idx ->
+                                val (label, accent) = moments[idx]
+                                val slice = moodPool.shuffled().take(12).ifEmpty { moodPool }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                colors = listOf(
+                                                    accent.copy(alpha = 0.88f),
+                                                    accent.copy(alpha = 0.55f),
+                                                ),
+                                            ),
+                                        )
+                                        .clickable {
+                                            slice.firstOrNull()?.let { first ->
+                                                onPlayTrack(first, slice)
+                                            }
+                                        }
+                                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
