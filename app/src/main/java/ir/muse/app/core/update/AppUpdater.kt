@@ -13,6 +13,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -72,7 +74,10 @@ object AppUpdater {
     }
 
     /**
-     * Downloads the APK into cacheDir/updates/ with progress callbacks (0f..1f).
+     * Downloads the APK into cacheDir/updates/ with buffered 64KB streaming
+     * and throttled progress callbacks (at most every 120ms or 1% step) so
+     * the IO thread never stalls waiting on main-thread Compose recompositions.
+     * Reuses a complete cached APK if the file size already matches.
      */
     suspend fun downloadApk(
         context: Context,
@@ -80,39 +85,69 @@ object AppUpdater {
         onProgress: (Float) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        // Clean old update files to avoid wasting cache space
-        dir.listFiles()?.forEach { old -> if (old.isFile) old.delete() }
-
         val safeTag = update.versionTag.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val dest = File(dir, "MUSE-$safeTag.apk")
+
+        // Clean stale APKs for other versions only
+        dir.listFiles()?.forEach { old ->
+            if (old.isFile && old.name != dest.name && !old.name.endsWith(".part")) {
+                old.delete()
+            }
+        }
 
         val conn = (URL(update.apkUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10000
             readTimeout = 30000
             instanceFollowRedirects = true
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("User-Agent", "MUSE-Android/${BuildConfig.VERSION_NAME}")
         }
         try {
             if (conn.responseCode !in 200..299) {
                 error("دانلود نسخه جدید ناموفق بود (HTTP ${conn.responseCode})")
             }
             val total = conn.contentLengthLong
+
+            // Reuse already downloaded APK if size matches Content-Length exactly
+            if (total > 0L && dest.exists() && dest.length() == total) {
+                withContext(Dispatchers.Main) { onProgress(1f) }
+                return@withContext dest
+            }
+
+            val partFile = File(dir, "MUSE-$safeTag.apk.part")
             var downloaded = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(dest).use { output ->
-                    val buffer = ByteArray(16 * 1024)
+            var lastReportMs = 0L
+            var lastPercent = -1
+
+            BufferedInputStream(conn.inputStream, 64 * 1024).use { input ->
+                BufferedOutputStream(FileOutputStream(partFile), 64 * 1024).use { output ->
+                    val buffer = ByteArray(64 * 1024)
                     while (true) {
                         val read = input.read(buffer)
                         if (read <= 0) break
                         output.write(buffer, 0, read)
                         downloaded += read
                         if (total > 0L) {
-                            withContext(Dispatchers.Main) {
-                                onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                            val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                            val percent = (fraction * 100).toInt()
+                            val nowMs = System.currentTimeMillis()
+                            if (percent != lastPercent && (nowMs - lastReportMs >= 120L || percent == 100)) {
+                                lastPercent = percent
+                                lastReportMs = nowMs
+                                withContext(Dispatchers.Main) { onProgress(fraction) }
                             }
                         }
                     }
+                    output.flush()
                 }
             }
+
+            if (dest.exists()) dest.delete()
+            if (!partFile.renameTo(dest)) {
+                partFile.copyTo(dest, overwrite = true)
+                partFile.delete()
+            }
+
             withContext(Dispatchers.Main) { onProgress(1f) }
             dest
         } finally {

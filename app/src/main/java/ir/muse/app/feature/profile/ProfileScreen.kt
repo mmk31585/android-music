@@ -33,10 +33,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +86,7 @@ fun ProfileScreen(
     var selectedAvatar by remember(user.avatarUrl) { mutableStateOf(user.avatarUrl) }
     var saving by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var selectedTab by remember { mutableIntStateOf(0) }
 
     val isRtl = userPreferences?.isRtl?.collectAsState(initial = true)?.value ?: true
     val audioQuality = userPreferences?.audioQuality?.collectAsState(initial = "auto")?.value ?: "auto"
@@ -116,75 +120,92 @@ fun ProfileScreen(
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "بازگشت", tint = colorScheme.onBackground)
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                user.displayName.ifBlank { user.username },
-                style = MaterialTheme.typography.headlineSmall,
-                color = colorScheme.onBackground,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            Text(
-                "@${user.username}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-            )
-        }
-
-        OutlinedTextField(
-            value = displayName,
-            onValueChange = { displayName = it },
-            label = { Text("نام نمایشی") },
-            singleLine = true,
-            shape = MaterialTheme.shapes.large,
+        Row(
             modifier = Modifier.fillMaxWidth(),
-        )
-
-        NamedAvatarPicker(
-            selectedUrl = selectedAvatar,
-            onSelect = { selectedAvatar = it },
-        )
-
-        Button(
-            onClick = {
-                saving = true
-                statusMessage = null
-                scope.launch {
-                    authRepository.updateProfile(
-                        displayName = displayName.trim().takeIf { it.isNotEmpty() },
-                        avatarUrl = selectedAvatar,
-                    )
-                        .onSuccess { statusMessage = "تغییرات ذخیره شد" }
-                        .onFailure { statusMessage = it.message ?: "خطا در ذخیره تغییرات" }
-                    saving = false
-                }
-            },
-            enabled = !saving,
-            modifier = Modifier.fillMaxWidth().height(48.dp),
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colorScheme.primary,
-                contentColor = colorScheme.onPrimary,
-            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(if (saving) "در حال ذخیره..." else "ذخیره تغییرات")
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    user.displayName.ifBlank { user.username },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colorScheme.onBackground,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    "@${user.username}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
-        if (!statusMessage.isNullOrBlank()) {
-            Text(
-                text = statusMessage!!,
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.primary,
+        TabRow(
+            selectedTabIndex = selectedTab,
+            containerColor = colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            contentColor = colorScheme.primary,
+            modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large),
+        ) {
+            Tab(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = { Text("پروفایل", fontWeight = FontWeight.Bold) },
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = { Text("تنظیمات", fontWeight = FontWeight.Bold) },
             )
         }
 
-        HorizontalDivider(color = colorScheme.outlineVariant)
+        if (selectedTab == 0) {
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                label = { Text("نام نمایشی") },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
-        Text(
-            "تنظیمات",
-            style = MaterialTheme.typography.titleMedium,
-            color = colorScheme.onBackground,
-            fontWeight = FontWeight.Bold,
-        )
+            NamedAvatarPicker(
+                selectedUrl = selectedAvatar,
+                onSelect = { selectedAvatar = it },
+            )
+
+            Button(
+                onClick = {
+                    saving = true
+                    statusMessage = null
+                    scope.launch {
+                        authRepository.updateProfile(
+                            displayName = displayName.trim().takeIf { it.isNotEmpty() },
+                            avatarUrl = selectedAvatar,
+                        )
+                            .onSuccess { statusMessage = "تغییرات ذخیره شد" }
+                            .onFailure { statusMessage = it.message ?: "خطا در ذخیره تغییرات" }
+                        saving = false
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                ),
+            ) {
+                Text(if (saving) "در حال ذخیره..." else "ذخیره تغییرات")
+            }
+
+            if (!statusMessage.isNullOrBlank()) {
+                Text(
+                    text = statusMessage!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.primary,
+                )
+            }
+        } else {
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -337,6 +358,8 @@ fun ProfileScreen(
             ) {
                 Text("Listening Party", color = colorScheme.primary)
             }
+        }
+
         }
 
         HorizontalDivider(color = colorScheme.outlineVariant)
