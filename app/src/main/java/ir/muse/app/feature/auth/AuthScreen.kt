@@ -79,6 +79,7 @@ private enum class AuthStep { PHONE, OTP, PROFILE }
 fun AuthScreen(
     authRepository: AuthRepository,
     onAuthenticated: () -> Unit,
+    onNewUserAuthenticated: (() -> Unit)? = null,
     onContinueAsGuest: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -407,7 +408,7 @@ fun AuthScreen(
                                     loading = true
                                     scope.launch {
                                         authRepository.completeProfile(completionToken, username, selectedAvatarUrl)
-                                            .onSuccess { onAuthenticated() }
+                                            .onSuccess { (onNewUserAuthenticated ?: onAuthenticated)() }
                                             .onFailure { error = it.message ?: "ثبت پروفایل ناموفق بود." }
                                         loading = false
                                     }

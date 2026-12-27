@@ -94,6 +94,7 @@ import ir.muse.app.feature.detail.DetailScreen
 import ir.muse.app.feature.detail.DetailTarget
 import ir.muse.app.feature.home.HomeScreen
 import ir.muse.app.feature.library.LibraryScreen
+import ir.muse.app.feature.onboarding.TasteOnboardingScreen
 import ir.muse.app.feature.onboarding.WelcomeTourDialog
 import ir.muse.app.feature.party.AdminPartyScreen
 import ir.muse.app.feature.player.FullscreenPlayerScreen
@@ -167,6 +168,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
     var showPlayer by remember { mutableStateOf(false) }
     var showProfile by remember { mutableStateOf(false) }
     var showParty by remember { mutableStateOf(false) }
+    var showTasteOnboarding by remember { mutableStateOf(false) }
     var showAuth by remember { mutableStateOf(false) }
     var isOnline by remember { mutableStateOf(container.isOnline()) }
     val appScope = rememberCoroutineScope()
@@ -292,7 +294,21 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                             showAuth = false
                             activeTab = MainTab.HOME
                         },
+                        onNewUserAuthenticated = {
+                            showAuth = false
+                            showTasteOnboarding = true
+                            activeTab = MainTab.HOME
+                        },
                         onContinueAsGuest = { showAuth = false },
+                    )
+                } else if (showTasteOnboarding && authedUser != null) {
+                    TasteOnboardingScreen(
+                        onboardingApi = container.onboardingApi,
+                        apiBaseUrl = BuildConfig.API_BASE_URL,
+                        onFinished = {
+                            showTasteOnboarding = false
+                            activeTab = MainTab.HOME
+                        },
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize().background(CanvasObsidian)) {
