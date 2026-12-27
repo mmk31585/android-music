@@ -518,6 +518,7 @@ private fun MuseAppRoot(container: AppContainer, openPlayerSignal: Int) {
                                             onSeeMorePopular = { pushDetail(DetailTarget.Popular) },
                                             onPlayNext = { container.playbackController.playNext(it) },
                                             onAddToQueue = { container.playbackController.addToQueue(it) },
+                                            notificationApi = if (!isGuest) container.notificationApi else null,
                                             onStartRadio = { container.playbackController.startTrackRadio(it) },
                                             onOpenArtist = { pushDetail(DetailTarget.Artist(it)) },
                                             onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },

@@ -17,6 +17,7 @@ import ir.muse.app.data.auth.AuthApi
 import ir.muse.app.data.auth.AuthRepository
 import ir.muse.app.data.music.MusicApi
 import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.data.music.NotificationApi
 import ir.muse.app.data.onboarding.OnboardingApi
 import ir.muse.app.feature.party.PartyApi
 import ir.muse.app.playback.controller.PlaybackController
@@ -168,6 +169,7 @@ class AppContainer(context: Context) {
     val deviceRealtimeApi: DeviceRealtimeApi = retrofit.create(DeviceRealtimeApi::class.java)
     val onboardingApi: OnboardingApi = retrofit.create(OnboardingApi::class.java)
     val partyApi: PartyApi = retrofit.create(PartyApi::class.java)
+    val notificationApi: NotificationApi = retrofit.create(NotificationApi::class.java)
 
     val musicRepository = MusicRepository(
         api = musicApi,
