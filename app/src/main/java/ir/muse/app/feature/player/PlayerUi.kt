@@ -204,10 +204,20 @@ fun MiniPlayerBar(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val miniCoverScale by animateFloatAsState(
+                targetValue = if (state.isPlaying) 1f else 0.91f,
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                label = "miniCoverScale",
+            )
             MuseArtworkImage(
                 url = track.coverUrl,
                 contentDescription = track.title,
-                modifier = Modifier.size(46.dp),
+                modifier = Modifier
+                    .size(46.dp)
+                    .graphicsLayer {
+                        scaleX = miniCoverScale
+                        scaleY = miniCoverScale
+                    },
                 shape = RoundedCornerShape(16.dp),
             )
             Spacer(Modifier.width(12.dp))
@@ -218,12 +228,22 @@ fun MiniPlayerBar(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (onToggleLike != null) {
+                        val likeScale by animateFloatAsState(
+                            targetValue = if (resolvedLiked) 1.15f else 1f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                            label = "miniLikeScale",
+                        )
                         IconButton(onClick = onToggleLike, modifier = Modifier.size(44.dp)) {
                             Icon(
                                 imageVector = if (resolvedLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = if (resolvedLiked) "حذف لایک" else "لایک",
                                 tint = if (resolvedLiked) accent else colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        scaleX = likeScale
+                                        scaleY = likeScale
+                                    },
                             )
                         }
                     }
