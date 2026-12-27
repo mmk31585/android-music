@@ -254,15 +254,19 @@ fun HomeScreen(
                 }
             }
 
-            // Interactive Mood Moments strip (matches frontend MoodMomentsSection)
-            val moodPool = (data.forYou + data.popular + data.newReleases + randomTracks).distinctBy { it.id }
+            // Minimal Mood Explorer block strip (mirrors frontend PageAIMoodExplorer.vue)
+            val moodPool = remember(data, randomTracks) {
+                (data.forYou + data.popular + data.newReleases + randomTracks).distinctBy { it.id }
+            }
+            var selectedMoodKey by remember { mutableStateOf<String?>(null) }
             if (moodPool.isNotEmpty()) {
                 val moments = listOf(
-                    "شبانه و آرام" to Color(0xFF334155),
-                    "پرانرژی" to Color(0xFFD97706),
-                    "تمرکز" to Color(0xFF0F766E),
-                    "نوستالژی" to Color(0xFF6D28D9),
-                    "کشف تازه" to Color(0xFFBE123C),
+                    Triple("chill", "شبانه و آرام", "اتمسفریک · نرم") to Color(0xFF334155),
+                    Triple("energetic", "پرانرژی", "ریتم بالا · هیجان") to Color(0xFFD97706),
+                    Triple("focus", "تمرکز", "آرام · بی‌حاشیه") to Color(0xFF0F766E),
+                    Triple("nostalgic", "نوستالژی", "خاطره · گرم") to Color(0xFF6D28D9),
+                    Triple("happy", "شاد", "سبک · مثبت") to Color(0xFF0284C7),
+                    Triple("fresh", "کشف تازه", "خارج از سلیقه") to Color(0xFFBE123C),
                 )
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -271,32 +275,55 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(moments.size, key = { "mm_$it" }) { idx ->
-                                val (label, accent) = moments[idx]
-                                val slice = moodPool.shuffled().take(12).ifEmpty { moodPool }
-                                Box(
+                            items(moments.size, key = { "mm_${moments[it].first.first}" }) { idx ->
+                                val (meta, accent) = moments[idx]
+                                val (moodKey, label, subtitle) = meta
+                                val isSelected = selectedMoodKey == moodKey
+                                Column(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .width(136.dp)
+                                        .clip(RoundedCornerShape(18.dp))
                                         .background(
                                             Brush.linearGradient(
                                                 colors = listOf(
-                                                    accent.copy(alpha = 0.88f),
-                                                    accent.copy(alpha = 0.55f),
+                                                    accent.copy(alpha = if (isSelected) 0.92f else 0.72f),
+                                                    accent.copy(alpha = if (isSelected) 0.65f else 0.38f),
                                                 ),
                                             ),
                                         )
+                                        .border(
+                                            width = if (isSelected) 1.5.dp else 1.dp,
+                                            color = if (isSelected) Color.White.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(18.dp),
+                                        )
                                         .clickable {
+                                            selectedMoodKey = moodKey
+                                            val slice = if (moodKey == "fresh" && randomTracks.isNotEmpty()) {
+                                                randomTracks.shuffled().take(12)
+                                            } else {
+                                                moodPool.shuffled().take(12).ifEmpty { moodPool }
+                                            }
                                             slice.firstOrNull()?.let { first ->
                                                 onPlayTrack(first, slice)
                                             }
                                         }
-                                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Text(
                                         text = label,
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.titleSmall,
                                         color = Color.White,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.80f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
