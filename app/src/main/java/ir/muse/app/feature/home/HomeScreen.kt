@@ -362,6 +362,108 @@ fun HomeScreen(
                 }
             }
 
+            // Suggested Artists (circular avatars to distinguish from square track covers)
+            val suggestedArtists = buildList {
+                addAll(data.becauseYouListened)
+                addAll(data.recentlyPlayed)
+                addAll(data.forYou)
+                addAll(data.featured)
+                addAll(data.popular)
+                addAll(data.newReleases)
+            }.filter { it.artistId.isNotBlank() && it.artistName.isNotBlank() }
+                .distinctBy { it.artistId }
+                .take(10)
+
+            if (suggestedArtists.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MuseSectionHeader(title = "هنرمندان پیشنهادی")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(suggestedArtists, key = { "art_${it.artistId}" }) { track ->
+                                Column(
+                                    modifier = Modifier
+                                        .width(84.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            if (onOpenArtist != null) onOpenArtist(track.artistId)
+                                            else onPlayTrack(track, listOf(track))
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    MuseArtworkImage(
+                                        url = track.coverUrl,
+                                        contentDescription = track.artistName,
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .border(1.5.dp, colorScheme.primary.copy(alpha = 0.35f), CircleShape),
+                                        shape = CircleShape,
+                                        iconSize = 26.dp,
+                                    )
+                                    Text(
+                                        text = track.artistName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Trends section (distinct from Popular — prioritizes featured / fresh tracks)
+            val popularIds = data.popular.map { it.id }.toSet()
+            val trendingTracks = (data.featured + data.discoverWeekly + data.newReleases)
+                .distinctBy { it.id }
+                .filter { it.id !in popularIds }
+                .ifEmpty { data.featured.distinctBy { it.id } }
+                .take(8)
+
+            if (trendingTracks.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MuseSectionHeader(title = "ترندهای امروز")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(trendingTracks.size, key = { "trnd_${trendingTracks[it].id}" }) { idx ->
+                                val track = trendingTracks[idx]
+                                Box(modifier = Modifier.width(148.dp)) {
+                                    MuseTrackCard(
+                                        track = track,
+                                        onClick = { onPlayTrack(track, trendingTracks) },
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(6.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.72f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = "#${idx + 1}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = SaffronAmber,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (data.newReleases.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
