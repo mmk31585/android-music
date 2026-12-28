@@ -74,9 +74,8 @@ object AppUpdater {
     }
 
     /**
-     * Downloads the APK into cacheDir/updates/ with buffered 64KB streaming
-     * and throttled progress callbacks (at most every 120ms or 1% step) so
-     * the IO thread never stalls waiting on main-thread Compose recompositions.
+     * Downloads the APK into cacheDir/updates/ with a 256KB buffer, HTTP Range
+     * resume on flaky mobile connections, and automatic retry (up to 3 attempts).
      * Reuses a complete cached APK if the file size already matches.
      */
     suspend fun downloadApk(
@@ -87,72 +86,121 @@ object AppUpdater {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
         val safeTag = update.versionTag.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val dest = File(dir, "MUSE-$safeTag.apk")
+        val partFile = File(dir, "MUSE-$safeTag.apk.part")
 
         // Clean stale APKs for other versions only
         dir.listFiles()?.forEach { old ->
-            if (old.isFile && old.name != dest.name && !old.name.endsWith(".part")) {
+            if (old.isFile && old.name != dest.name && old.name != partFile.name) {
                 old.delete()
             }
         }
 
-        val conn = (URL(update.apkUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10000
-            readTimeout = 30000
-            instanceFollowRedirects = true
-            setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("User-Agent", "MUSE-Android/${BuildConfig.VERSION_NAME}")
-        }
-        try {
-            if (conn.responseCode !in 200..299) {
-                error("دانلود نسخه جدید ناموفق بود (HTTP ${conn.responseCode})")
-            }
-            val total = conn.contentLengthLong
+        val maxAttempts = 3
+        var lastError: Exception? = null
 
-            // Reuse already downloaded APK if size matches Content-Length exactly
-            if (total > 0L && dest.exists() && dest.length() == total) {
-                withContext(Dispatchers.Main) { onProgress(1f) }
-                return@withContext dest
-            }
+        for (attempt in 1..maxAttempts) {
+            val existingBytes = if (partFile.exists()) partFile.length() else 0L
+            val conn = openFollowingRedirects(update.apkUrl, existingBytes)
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299 && code != HttpURLConnection.HTTP_PARTIAL) {
+                    if (code == 416 && existingBytes > 0L) {
+                        // Range not satisfiable — restart cleanly
+                        partFile.delete()
+                        continue
+                    }
+                    error("دانلود نسخه جدید ناموفق بود (HTTP $code)")
+                }
 
-            val partFile = File(dir, "MUSE-$safeTag.apk.part")
-            var downloaded = 0L
-            var lastReportMs = 0L
-            var lastPercent = -1
+                val isResumed = code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L
+                val remaining = conn.contentLengthLong
+                val total = if (remaining > 0L) {
+                    if (isResumed) existingBytes + remaining else remaining
+                } else {
+                    -1L
+                }
 
-            BufferedInputStream(conn.inputStream, 64 * 1024).use { input ->
-                BufferedOutputStream(FileOutputStream(partFile), 64 * 1024).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        if (total > 0L) {
-                            val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                            val percent = (fraction * 100).toInt()
-                            val nowMs = System.currentTimeMillis()
-                            if (percent != lastPercent && (nowMs - lastReportMs >= 120L || percent == 100)) {
-                                lastPercent = percent
-                                lastReportMs = nowMs
-                                withContext(Dispatchers.Main) { onProgress(fraction) }
+                // Reuse already completed APK if size matches Content-Length exactly
+                if (total > 0L && dest.exists() && dest.length() == total) {
+                    withContext(Dispatchers.Main) { onProgress(1f) }
+                    return@withContext dest
+                }
+
+                var downloaded = if (isResumed) existingBytes else 0L
+                var lastReportMs = 0L
+                var lastPercent = -1
+
+                val outStream = FileOutputStream(partFile, isResumed)
+                BufferedInputStream(conn.inputStream, 256 * 1024).use { input ->
+                    BufferedOutputStream(outStream, 256 * 1024).use { output ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (total > 0L) {
+                                val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                val percent = (fraction * 100).toInt()
+                                val nowMs = System.currentTimeMillis()
+                                if (percent != lastPercent && (nowMs - lastReportMs >= 100L || percent == 100)) {
+                                    lastPercent = percent
+                                    lastReportMs = nowMs
+                                    withContext(Dispatchers.Main) { onProgress(fraction) }
+                                }
                             }
                         }
+                        output.flush()
                     }
-                    output.flush()
+                }
+
+                if (total > 0L && downloaded < total) {
+                    throw java.io.IOException("دانلود ناقص بود ($downloaded از $total بایت)")
+                }
+
+                if (dest.exists()) dest.delete()
+                if (!partFile.renameTo(dest)) {
+                    partFile.copyTo(dest, overwrite = true)
+                    partFile.delete()
+                }
+
+                withContext(Dispatchers.Main) { onProgress(1f) }
+                return@withContext dest
+            } catch (e: Exception) {
+                lastError = e
+                if (attempt == maxAttempts) break
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        throw lastError ?: IllegalStateException("دانلود نسخه جدید ناموفق بود.")
+    }
+
+    private fun openFollowingRedirects(initialUrl: String, rangeStart: Long): HttpURLConnection {
+        var currentUrl = initialUrl
+        repeat(6) {
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 10000
+                readTimeout = 20000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("User-Agent", "MUSE-Android/${BuildConfig.VERSION_NAME}")
+                if (rangeStart > 0L) {
+                    setRequestProperty("Range", "bytes=$rangeStart-")
                 }
             }
-
-            if (dest.exists()) dest.delete()
-            if (!partFile.renameTo(dest)) {
-                partFile.copyTo(dest, overwrite = true)
-                partFile.delete()
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val next = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (next.isNullOrBlank()) error("آدرس تغییر مسیر دانلود نامعتبر است.")
+                currentUrl = URL(URL(currentUrl), next).toString()
+            } else {
+                return conn
             }
-
-            withContext(Dispatchers.Main) { onProgress(1f) }
-            dest
-        } finally {
-            conn.disconnect()
         }
+        error("تعداد تغییر مسیرهای دانلود بیش از حد مجاز بود.")
     }
 
     /**
