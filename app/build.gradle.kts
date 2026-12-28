@@ -101,7 +101,8 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.androidx.credentials.play-services.auth)
+    implementation(libs.androidx.fragment.ktx)
     implementation(libs.google.identity.googleid)
 
     implementation(platform(libs.compose.bom))
