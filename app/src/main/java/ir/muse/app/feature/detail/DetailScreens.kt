@@ -492,9 +492,9 @@ fun DetailScreen(
                                                                 .onFailure { tracks = prevList }
                                                         }
                                                     },
-                                                    modifier = Modifier.size(34.dp),
+                                                    modifier = Modifier.size(44.dp),
                                                 ) {
-                                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "انتقال به بالا", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "انتقال به بالا", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                                 }
                                             }
                                             if (index < tracks.lastIndex) {
@@ -510,9 +510,9 @@ fun DetailScreen(
                                                                 .onFailure { tracks = prevList }
                                                         }
                                                     },
-                                                    modifier = Modifier.size(34.dp),
+                                                    modifier = Modifier.size(44.dp),
                                                 ) {
-                                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "انتقال به پایین", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "انتقال به پایین", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                                 }
                                             }
                                             IconButton(
@@ -522,9 +522,9 @@ fun DetailScreen(
                                                             .onSuccess { tracks = tracks.filterNot { it.id == track.id } }
                                                     }
                                                 },
-                                                modifier = Modifier.size(34.dp),
+                                                modifier = Modifier.size(44.dp),
                                             ) {
-                                                Icon(Icons.Rounded.Close, contentDescription = "حذف از پلی‌لیست", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Rounded.Close, contentDescription = "حذف از پلی‌لیست", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                             }
                                         }
                                     }
