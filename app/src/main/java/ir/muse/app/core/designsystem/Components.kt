@@ -1,11 +1,14 @@
 package ir.muse.app.core.designsystem
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,7 +52,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,8 +74,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.delay
 import ir.muse.app.R
 import ir.muse.app.domain.model.Track
 
@@ -98,6 +108,25 @@ fun MuseBrandMark(
     }
 }
 
+/**
+ * Produces a stable cache key for cover URLs by stripping volatile AWS SigV4
+ * query parameters (X-Amz-Date, X-Amz-Signature, etc.) so rotating presigned
+ * URLs reuse the exact same Coil memory and disk cache entries.
+ */
+fun stableCoverCacheKey(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    val qIdx = trimmed.indexOf('?')
+    if (qIdx == -1) return trimmed
+    val query = trimmed.substring(qIdx + 1)
+    return if (query.contains("X-Amz-Signature", ignoreCase = true) ||
+        query.contains("X-Amz-Algorithm", ignoreCase = true)
+    ) {
+        trimmed.substring(0, qIdx)
+    } else {
+        trimmed
+    }
+}
+
 @Composable
 fun MuseArtworkImage(
     url: String?,
@@ -106,32 +135,75 @@ fun MuseArtworkImage(
     shape: Shape = RoundedCornerShape(16.dp),
     iconSize: Dp = 24.dp,
 ) {
+    val cleanUrl = url?.trim()?.takeIf { it.isNotEmpty() }
+    var retryCount by remember(cleanUrl) { mutableIntStateOf(0) }
+    var isLoading by remember(cleanUrl) { mutableStateOf(cleanUrl != null) }
+    var hasFailed by remember(cleanUrl) { mutableStateOf(false) }
+
+    // Automatic bounded retry on transient cover failures (e.g. mobile blip)
+    LaunchedEffect(cleanUrl, hasFailed, retryCount) {
+        if (cleanUrl != null && hasFailed && retryCount < 2) {
+            delay(if (retryCount == 0) 650L else 1500L)
+            hasFailed = false
+            isLoading = true
+            retryCount++
+        }
+    }
+
     Box(
         modifier = modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = Icons.Rounded.MusicNote,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(iconSize),
-        )
-        if (!url.isNullOrBlank()) {
+        if (cleanUrl == null || (hasFailed && retryCount >= 2)) {
+            Icon(
+                imageVector = Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(iconSize),
+            )
+        } else {
             val context = LocalContext.current
-            val request = androidx.compose.runtime.remember(url, context) {
+            val cacheKey = remember(cleanUrl) { stableCoverCacheKey(cleanUrl) }
+            val request = remember(cleanUrl, cacheKey, retryCount, context) {
                 ImageRequest.Builder(context)
-                    .data(url)
-                    .crossfade(180)
+                    .data(cleanUrl)
+                    .memoryCacheKey(cacheKey)
+                    .diskCacheKey(cacheKey)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .crossfade(220)
                     .build()
             }
             AsyncImage(
                 model = request,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
+                onLoading = {
+                    isLoading = true
+                    hasFailed = false
+                },
+                onSuccess = {
+                    isLoading = false
+                    hasFailed = false
+                },
+                onError = {
+                    isLoading = false
+                    hasFailed = true
+                },
                 modifier = Modifier.fillMaxSize(),
             )
+            AnimatedVisibility(
+                visible = isLoading,
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(220)),
+            ) {
+                MuseShimmerBox(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = shape,
+                )
+            }
         }
     }
 }

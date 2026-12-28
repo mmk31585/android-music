@@ -25,8 +25,9 @@ class MuseApplication : Application(), SingletonImageLoader.Factory {
         // Dedicated clean OkHttpClient for Coil so S3 presigned covers
         // never receive conflicting Authorization: Bearer headers.
         val imageClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .followRedirects(true)
             .build()
         return ImageLoader.Builder(context)
@@ -35,16 +36,16 @@ class MuseApplication : Application(), SingletonImageLoader.Factory {
             }
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.20)
+                    .maxSizePercent(context, 0.25)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(File(context.cacheDir, "muse_image_cache").toOkioPath())
-                    .maxSizeBytes(100L * 1024L * 1024L) // 100 MB cover art cache
+                    .maxSizeBytes(150L * 1024L * 1024L) // 150 MB cover art cache
                     .build()
             }
-            .crossfade(true)
+            .crossfade(220)
             .build()
     }
 }
