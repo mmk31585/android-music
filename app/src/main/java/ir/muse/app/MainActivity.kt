@@ -604,6 +604,8 @@ private fun MuseAppRoot(
                                                 if (isGuest) showAuth = true else showProfile = true
                                             },
                                             isGuest = isGuest,
+                                            userAvatarUrl = authedUser?.avatarUrl,
+                                            userDisplayName = authedUser?.displayName?.ifBlank { authedUser.username },
                                             onSignInClick = { showAuth = true },
                                             onSeeMoreNewReleases = { pushDetail(DetailTarget.NewReleases) },
                                             onSeeMorePopular = { pushDetail(DetailTarget.Popular) },

@@ -92,6 +92,8 @@ fun HomeScreen(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onOpenProfile: () -> Unit,
     isGuest: Boolean = false,
+    userAvatarUrl: String? = null,
+    userDisplayName: String? = null,
     onSignInClick: () -> Unit = onOpenProfile,
     onSeeMoreNewReleases: () -> Unit = {},
     onSeeMorePopular: () -> Unit = {},
@@ -147,12 +149,50 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "اعلان‌ها",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colorScheme.onSurface,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                showNotifications = false
+                                onOpenProfile()
+                            }
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.surfaceContainerHigh)
+                                .border(1.dp, colorScheme.primary.copy(alpha = 0.4f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (!userAvatarUrl.isNullOrBlank()) {
+                                MuseArtworkImage(
+                                    url = userAvatarUrl,
+                                    contentDescription = userDisplayName ?: "پروفایل",
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                )
+                            } else {
+                                Icon(Icons.Rounded.Person, contentDescription = "پروفایل", tint = colorScheme.onSurface)
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = userDisplayName?.takeIf { it.isNotBlank() } ?: "حساب کاربری من",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "مشاهده پروفایل و تنظیمات",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.primary,
+                            )
+                        }
+                    }
                     if (unreadCount > 0) {
                         TextButton(
                             onClick = {
@@ -168,6 +208,12 @@ fun HomeScreen(
                     }
                 }
                 HorizontalDivider(color = colorScheme.outlineVariant)
+                Text(
+                    text = "اعلان‌ها",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 if (notifications.isEmpty()) {
                     Text(
                         text = "فعلاً اعلانی ندارید.",
@@ -314,42 +360,60 @@ fun HomeScreen(
                         )
                     }
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clickable {
+                            if (!isGuest && notificationApi != null) {
+                                showNotifications = true
+                            } else {
+                                onOpenProfile()
+                            }
+                        },
                 ) {
-                    if (!isGuest && notificationApi != null) {
-                        Box {
-                            IconButton(
-                                onClick = { showNotifications = true },
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(colorScheme.surfaceContainerHigh)
-                                    .border(1.dp, colorScheme.outlineVariant, CircleShape),
-                            ) {
-                                Icon(Icons.Rounded.Notifications, contentDescription = "اعلان‌ها", tint = colorScheme.onBackground)
-                            }
-                            if (unreadCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(SaffronAmber),
-                                )
-                            }
-                        }
-                    }
-                    IconButton(
-                        onClick = onOpenProfile,
+                    Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .fillMaxSize()
                             .clip(CircleShape)
                             .background(colorScheme.surfaceContainerHigh)
-                            .border(1.dp, colorScheme.outlineVariant, CircleShape),
+                            .border(
+                                width = if (!isGuest && unreadCount > 0) 2.dp else 1.dp,
+                                color = if (!isGuest && unreadCount > 0) colorScheme.primary else colorScheme.outlineVariant,
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Person, contentDescription = "پروفایل", tint = colorScheme.onBackground)
+                        if (!isGuest && !userAvatarUrl.isNullOrBlank()) {
+                            MuseArtworkImage(
+                                url = userAvatarUrl,
+                                contentDescription = userDisplayName ?: "پروفایل و اعلان‌ها",
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                            )
+                        } else {
+                            Icon(
+                                Icons.Rounded.Person,
+                                contentDescription = if (isGuest) "ورود" else "پروفایل و اعلان‌ها",
+                                tint = colorScheme.onBackground,
+                            )
+                        }
+                    }
+                    if (!isGuest && unreadCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(SaffronAmber)
+                                .border(1.5.dp, colorScheme.background, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (unreadCount > 9) "9+" else unreadCount.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.Black,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
                     }
                 }
             }
