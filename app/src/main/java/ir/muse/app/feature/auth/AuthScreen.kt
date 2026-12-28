@@ -13,7 +13,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,13 +62,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +76,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.muse.app.R
 import ir.muse.app.core.designsystem.DangerCoral
 import ir.muse.app.core.designsystem.MuseBrandMark
 import ir.muse.app.core.designsystem.SaffronAmber
@@ -90,62 +86,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class AuthStep { PHONE, OTP, PROFILE }
-
-@Composable
-private fun GoogleGIcon(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val strokeWidth = size.minDimension * 0.21f
-        val inset = strokeWidth / 2f
-        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
-        val topLeft = Offset(inset, inset)
-        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
-
-        // Official 4-color Google "G" mark
-        drawArc(
-            color = Color(0xFFEA4335),
-            startAngle = -140f,
-            sweepAngle = 95f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = stroke,
-        )
-        drawArc(
-            color = Color(0xFFFBBC05),
-            startAngle = 140f,
-            sweepAngle = 82f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = stroke,
-        )
-        drawArc(
-            color = Color(0xFF34A853),
-            startAngle = 45f,
-            sweepAngle = 98f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = stroke,
-        )
-        drawArc(
-            color = Color(0xFF4285F4),
-            startAngle = -12f,
-            sweepAngle = 60f,
-            useCenter = false,
-            topLeft = topLeft,
-            size = arcSize,
-            style = stroke,
-        )
-        drawLine(
-            color = Color(0xFF4285F4),
-            start = Offset(size.width * 0.50f, size.height * 0.50f),
-            end = Offset(size.width - inset, size.height * 0.50f),
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Butt,
-        )
-    }
-}
 
 @Composable
 fun AuthScreen(
@@ -324,19 +264,27 @@ fun AuthScreen(
                                     }
                                 },
                                 enabled = !loading,
-                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
                                 shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                                border = BorderStroke(1.dp, Color(0xFF8E918F).copy(alpha = 0.55f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color(0xFF131314),
+                                    contentColor = Color(0xFFE3E3E3),
+                                ),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    GoogleGIcon(modifier = Modifier.size(20.dp))
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_google_logo),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
                                     Text(
                                         text = "ادامه با گوگل",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = colorScheme.onSurface,
+                                        color = Color(0xFFE3E3E3),
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
