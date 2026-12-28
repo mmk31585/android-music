@@ -1,8 +1,16 @@
 package ir.muse.app.feature.onboarding
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,7 +67,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +95,19 @@ fun TasteOnboardingScreen(
     onFinished: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+
+    val glowTransition = rememberInfiniteTransition(label = "onboardingGlow")
+    val glowScale by glowTransition.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "onboardingGlowScale",
+    )
 
     var step by remember { mutableStateOf(TasteStep.GENRES) }
     var genres by remember { mutableStateOf<List<GenreDto>>(emptyList()) }
@@ -168,9 +191,13 @@ fun TasteOnboardingScreen(
                 .size(280.dp)
                 .offset(x = 90.dp, y = (-60).dp)
                 .align(Alignment.TopEnd)
+                .graphicsLayer {
+                    scaleX = glowScale
+                    scaleY = glowScale
+                }
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(colorScheme.primary.copy(alpha = 0.14f), Color.Transparent),
+                        colors = listOf(colorScheme.primary.copy(alpha = 0.16f), Color.Transparent),
                     ),
                 ),
         )
@@ -179,9 +206,13 @@ fun TasteOnboardingScreen(
                 .size(220.dp)
                 .offset(x = (-60).dp, y = 40.dp)
                 .align(Alignment.BottomStart)
+                .graphicsLayer {
+                    scaleX = 2f - glowScale
+                    scaleY = 2f - glowScale
+                }
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(SaffronAmber.copy(alpha = 0.08f), Color.Transparent),
+                        colors = listOf(SaffronAmber.copy(alpha = 0.10f), Color.Transparent),
                     ),
                 ),
         )
@@ -343,26 +374,47 @@ fun TasteOnboardingScreen(
                                         ) {
                                             genres.forEach { genre ->
                                                 val isSelected = selectedGenreIds.contains(genre.id)
+                                                val chipScale by animateFloatAsState(
+                                                    targetValue = if (isSelected) 1.04f else 1f,
+                                                    animationSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                        stiffness = Spring.StiffnessMedium,
+                                                    ),
+                                                    label = "genreChipScale",
+                                                )
+                                                val chipBg by animateColorAsState(
+                                                    targetValue = if (isSelected) {
+                                                        colorScheme.primary.copy(alpha = 0.18f)
+                                                    } else {
+                                                        colorScheme.surfaceContainerHigh
+                                                    },
+                                                    animationSpec = tween(180),
+                                                    label = "genreChipBg",
+                                                )
+                                                val chipBorder by animateColorAsState(
+                                                    targetValue = if (isSelected) {
+                                                        colorScheme.primary
+                                                    } else {
+                                                        colorScheme.outlineVariant
+                                                    },
+                                                    animationSpec = tween(180),
+                                                    label = "genreChipBorder",
+                                                )
                                                 Row(
                                                     modifier = Modifier
+                                                        .graphicsLayer {
+                                                            scaleX = chipScale
+                                                            scaleY = chipScale
+                                                        }
                                                         .clip(RoundedCornerShape(16.dp))
-                                                        .background(
-                                                            if (isSelected) {
-                                                                colorScheme.primary.copy(alpha = 0.16f)
-                                                            } else {
-                                                                colorScheme.surfaceContainerHigh
-                                                            },
-                                                        )
+                                                        .background(chipBg)
                                                         .border(
                                                             width = if (isSelected) 1.5.dp else 1.dp,
-                                                            color = if (isSelected) {
-                                                                colorScheme.primary
-                                                            } else {
-                                                                colorScheme.outlineVariant
-                                                            },
+                                                            color = chipBorder,
                                                             shape = RoundedCornerShape(16.dp),
                                                         )
                                                         .clickable {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             selectedGenreIds = if (isSelected) {
                                                                 selectedGenreIds - genre.id
                                                             } else {

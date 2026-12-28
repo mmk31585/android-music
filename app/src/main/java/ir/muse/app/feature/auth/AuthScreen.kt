@@ -1,12 +1,19 @@
 package ir.muse.app.feature.auth
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,9 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -80,6 +92,62 @@ import kotlinx.coroutines.launch
 private enum class AuthStep { PHONE, OTP, PROFILE }
 
 @Composable
+private fun GoogleGIcon(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val strokeWidth = size.minDimension * 0.21f
+        val inset = strokeWidth / 2f
+        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+        val topLeft = Offset(inset, inset)
+        val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+
+        // Official 4-color Google "G" mark
+        drawArc(
+            color = Color(0xFFEA4335),
+            startAngle = -140f,
+            sweepAngle = 95f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke,
+        )
+        drawArc(
+            color = Color(0xFFFBBC05),
+            startAngle = 140f,
+            sweepAngle = 82f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke,
+        )
+        drawArc(
+            color = Color(0xFF34A853),
+            startAngle = 45f,
+            sweepAngle = 98f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke,
+        )
+        drawArc(
+            color = Color(0xFF4285F4),
+            startAngle = -12f,
+            sweepAngle = 60f,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = stroke,
+        )
+        drawLine(
+            color = Color(0xFF4285F4),
+            start = Offset(size.width * 0.50f, size.height * 0.50f),
+            end = Offset(size.width - inset, size.height * 0.50f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Butt,
+        )
+    }
+}
+
+@Composable
 fun AuthScreen(
     authRepository: AuthRepository,
     onAuthenticated: () -> Unit,
@@ -99,6 +167,17 @@ fun AuthScreen(
     var selectedAvatarUrl by remember { mutableStateOf(PRESET_AVATARS.first().serverUrl) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val ambientTransition = rememberInfiniteTransition(label = "authAmbient")
+    val glowPulse by ambientTransition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "glowPulse",
+    )
 
     LaunchedEffect(resendCountdown) {
         if (resendCountdown > 0) {
@@ -138,9 +217,13 @@ fun AuthScreen(
                 .size(280.dp)
                 .offset(x = 90.dp, y = (-70).dp)
                 .align(Alignment.TopEnd)
+                .graphicsLayer {
+                    scaleX = glowPulse
+                    scaleY = glowPulse
+                }
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(colorScheme.primary.copy(alpha = 0.16f), Color.Transparent),
+                        colors = listOf(colorScheme.primary.copy(alpha = 0.18f), Color.Transparent),
                     ),
                 ),
         )
@@ -149,9 +232,13 @@ fun AuthScreen(
                 .size(240.dp)
                 .offset(x = (-70).dp, y = 70.dp)
                 .align(Alignment.BottomStart)
+                .graphicsLayer {
+                    scaleX = 2f - glowPulse
+                    scaleY = 2f - glowPulse
+                }
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(SaffronAmber.copy(alpha = 0.08f), Color.Transparent),
+                        colors = listOf(SaffronAmber.copy(alpha = 0.10f), Color.Transparent),
                     ),
                 ),
         )
@@ -241,12 +328,18 @@ fun AuthScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 border = BorderStroke(1.dp, colorScheme.outlineVariant),
                             ) {
-                                Text(
-                                    text = "ادامه با گوگل",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colorScheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    GoogleGIcon(modifier = Modifier.size(20.dp))
+                                    Text(
+                                        text = "ادامه با گوگل",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colorScheme.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
