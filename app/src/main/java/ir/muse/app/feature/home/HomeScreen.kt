@@ -355,6 +355,88 @@ fun HomeScreen(
             }
         }
 
+        // Guest Sign-In Banner — encourages users to log in for personalized experience
+        if (isGuest) {
+            item(key = "guest_login_banner") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    colorScheme.primary.copy(alpha = 0.18f),
+                                    colorScheme.surfaceContainerHigh,
+                                    SaffronAmber.copy(alpha = 0.10f),
+                                ),
+                            ),
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = colorScheme.primary.copy(alpha = 0.32f),
+                            shape = RoundedCornerShape(22.dp),
+                        )
+                        .clickable { onSignInClick() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(colorScheme.primary.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "وارد شو و تجربه کامل‌تر داشته باش",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "ذخیره علاقه‌مندی‌ها، پلی‌لیست و پیشنهادهای شخصی",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Button(
+                            onClick = onSignInClick,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colorScheme.primary,
+                                contentColor = colorScheme.onPrimary,
+                            ),
+                        ) {
+                            Text(
+                                text = "ورود",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (loading) {
             item {
                 Column(
