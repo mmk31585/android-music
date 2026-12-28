@@ -64,7 +64,7 @@ app/src/main/java/ir/muse/app/
 ## CI / CD
 
 - **CI** ([ci.yml](.github/workflows/ci.yml)): Runs `:app:testDebugUnitTest` and `:app:assembleDebug` on pushes and pull requests to `main`.
-- **Release** ([release.yml](.github/workflows/release.yml)): Builds signed release artifacts on version tags.
+- **Release** ([release.yml](.github/workflows/release.yml)): Builds signed release artifacts on `vMAJOR.MINOR.PATCH` tags and derives Android `versionCode` from the tag to prevent older releases from being installed as upgrades.
 
 ## Notes
 
