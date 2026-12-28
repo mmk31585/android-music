@@ -34,12 +34,18 @@ private val MuseDarkColorScheme = darkColorScheme(
     secondary = SaffronAmber,
     onSecondary = CanvasObsidian,
     secondaryContainer = SaffronAmberSubtle,
+    onSecondaryContainer = SaffronAmber,
+    tertiary = TurquoiseHover,
+    onTertiary = OnTurquoise,
     background = CanvasObsidian,
     onBackground = TextPrimary,
     surface = Surface1,
     onSurface = TextPrimary,
     surfaceVariant = Surface2,
     onSurfaceVariant = TextSecondary,
+    surfaceTint = Turquoise,
+    inverseSurface = TextPrimary,
+    inverseOnSurface = CanvasObsidian,
     surfaceContainerLowest = CanvasObsidian,
     surfaceContainerLow = Surface1,
     surfaceContainer = Surface2,
@@ -49,6 +55,8 @@ private val MuseDarkColorScheme = darkColorScheme(
     outlineVariant = BorderSubtle,
     error = DangerCoral,
     onError = CanvasObsidian,
+    errorContainer = DangerSubtle,
+    onErrorContainer = DangerCoral,
 )
 
 @Composable
@@ -62,6 +70,7 @@ fun MuseTheme(
         primary = accent,
         primaryContainer = accent.copy(alpha = 0.16f),
         onPrimaryContainer = accent,
+        surfaceTint = accent,
     )
     val direction = if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
     CompositionLocalProvider(LocalLayoutDirection provides direction) {

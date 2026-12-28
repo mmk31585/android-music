@@ -362,7 +362,8 @@ fun HomeScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
                         .clickable {
                             if (!isGuest && notificationApi != null) {
                                 showNotifications = true
@@ -370,10 +371,11 @@ fun HomeScreen(
                                 onOpenProfile()
                             }
                         },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .size(44.dp)
                             .clip(CircleShape)
                             .background(colorScheme.surfaceContainerHigh)
                             .border(
@@ -410,7 +412,7 @@ fun HomeScreen(
                             Text(
                                 text = if (unreadCount > 9) "9+" else unreadCount.toString(),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.Black,
+                                color = colorScheme.onSecondary,
                                 fontWeight = FontWeight.ExtraBold,
                             )
                         }
@@ -427,18 +429,10 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    colorScheme.primary.copy(alpha = 0.18f),
-                                    colorScheme.surfaceContainerHigh,
-                                    SaffronAmber.copy(alpha = 0.10f),
-                                ),
-                            ),
-                        )
+                        .background(colorScheme.surfaceContainer)
                         .border(
                             width = 1.dp,
-                            color = colorScheme.primary.copy(alpha = 0.32f),
+                            color = colorScheme.outlineVariant,
                             shape = RoundedCornerShape(22.dp),
                         )
                         .clickable { onSignInClick() }

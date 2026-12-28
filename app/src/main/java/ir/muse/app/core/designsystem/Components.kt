@@ -81,10 +81,10 @@ fun MuseBrandMark(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(Color(0xFF06090B))
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
             .border(
                 width = 1.dp,
-                color = Turquoise.copy(alpha = 0.28f),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
                 shape = RoundedCornerShape(cornerRadius),
             ),
         contentAlignment = Alignment.Center,
@@ -109,13 +109,13 @@ fun MuseArtworkImage(
     Box(
         modifier = modifier
             .clip(shape)
-            .background(Surface3),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.Rounded.MusicNote,
             contentDescription = null,
-            tint = TextTertiary,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(iconSize),
         )
         if (!url.isNullOrBlank()) {
@@ -151,6 +151,8 @@ fun MuseShimmerBox(
         ),
         label = "shimmerTranslate",
     )
+    val shimmerBase = MaterialTheme.colorScheme.surfaceContainer
+    val shimmerHighlight = MaterialTheme.colorScheme.surfaceContainerHigh
     Box(
         modifier = modifier
             .clip(shape)
@@ -158,7 +160,7 @@ fun MuseShimmerBox(
                 val tx = translateState.value
                 drawRect(
                     brush = Brush.linearGradient(
-                        colors = listOf(Surface2, Surface3, Surface2),
+                        colors = listOf(shimmerBase, shimmerHighlight, shimmerBase),
                         start = Offset(tx - 300f, 0f),
                         end = Offset(tx, 200f),
                     ),
