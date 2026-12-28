@@ -16,6 +16,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -91,8 +94,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,9 +108,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -1067,114 +1076,298 @@ fun FullscreenPlayerScreen(
                     }
 
                     PlayerTab.QUEUE -> {
+                        val haptics = LocalHapticFeedback.current
+                        val density = LocalDensity.current
+                        val queueListState = rememberLazyListState()
+                        val itemStepPx = remember(density) { with(density) { 74.dp.toPx() } }
+
+                        // Build stable unique keys per queue entry so reordering preserves identity
+                        // even when the same track ID appears more than once in the queue.
+                        val queueKeys = remember(state.queue) {
+                            val counts = mutableMapOf<String, Int>()
+                            state.queue.map { track ->
+                                val seen = (counts[track.id] ?: 0) + 1
+                                counts[track.id] = seen
+                                "${track.id}#$seen"
+                            }
+                        }
+
+                        var draggingKey by remember { mutableStateOf<String?>(null) }
+                        var dragOffsetY by remember { mutableFloatStateOf(0f) }
+                        val latestKeys by rememberUpdatedState(queueKeys)
+                        val latestCurrentIndex by rememberUpdatedState(state.currentIndex)
+
+                        val upcomingCount = (state.queue.size - state.currentIndex - 1).coerceAtLeast(0)
+
+                        fun handleDragDelta(key: String, deltaY: Float) {
+                            dragOffsetY += deltaY
+                            val keys = latestKeys
+                            val fromIdx = keys.indexOf(key)
+                            if (fromIdx < 0) return
+
+                            val currentIdx = latestCurrentIndex
+                            if (dragOffsetY > itemStepPx * 0.55f && fromIdx < keys.lastIndex) {
+                                val targetIdx = fromIdx + 1
+                                if (targetIdx != currentIdx && fromIdx != currentIdx) {
+                                    controller.moveQueueItem(fromIdx, targetIdx)
+                                    dragOffsetY -= itemStepPx
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            } else if (dragOffsetY < -itemStepPx * 0.55f && fromIdx > 0) {
+                                val targetIdx = fromIdx - 1
+                                if (targetIdx != currentIdx && fromIdx != currentIdx) {
+                                    controller.moveQueueItem(fromIdx, targetIdx)
+                                    dragOffsetY += itemStepPx
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        }
+
                         Column(modifier = Modifier.fillMaxSize()) {
+                            // Header bar with count pill and clear action
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
+                                    .padding(top = 6.dp, bottom = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = "صف پخش",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     Text(
-                                        text = "${state.queue.size} آهنگ",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colorScheme.onSurfaceVariant,
+                                        text = "صف پخش",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
                                     )
-                                    if (state.queue.size > 1) {
-                                        TextButton(onClick = { controller.clearQueue() }) {
-                                            Text("پاکسازی", style = MaterialTheme.typography.labelSmall, color = accent)
-                                        }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(accent.copy(alpha = 0.14f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = "${state.queue.size} آهنگ",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                                if (state.queue.size > 1) {
+                                    TextButton(
+                                        onClick = { controller.clearQueue() },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            "پاکسازی",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = accent,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
                                     }
                                 }
                             }
+
+                            // Compact autoplay toggle card
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 8.dp),
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                                    .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = "پخش خودکار مشابه",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colorScheme.onSurfaceVariant,
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "پخش خودکار مشابه",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colorScheme.onSurface,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = if (upcomingCount > 0) "برای جابه‌جایی، دستگیره یا ردیف را بکشید" else "پس از پایان، آهنگ مشابه اضافه می‌شود",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 Switch(
                                     checked = state.autoplayEnabled,
                                     onCheckedChange = { controller.setAutoplayEnabled(it) },
                                 )
                             }
+
+                            Spacer(Modifier.height(10.dp))
+
                             if (state.queue.isEmpty()) {
                                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text("صف پخش خالی است.", color = colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.QueueMusic,
+                                            contentDescription = null,
+                                            tint = colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                            modifier = Modifier.size(36.dp),
+                                        )
+                                        Text(
+                                            "صف پخش خالی است.",
+                                            color = colorScheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    }
                                 }
                             } else {
                                 LazyColumn(
+                                    state = queueListState,
                                     modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    contentPadding = PaddingValues(bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    itemsIndexed(state.queue, key = { idx, item -> "q_${idx}_${item.id}" }) { idx, item ->
+                                    itemsIndexed(
+                                        items = state.queue,
+                                        key = { idx, _ -> queueKeys.getOrElse(idx) { "q_$idx" } },
+                                    ) { idx, item ->
+                                        val itemKey = queueKeys.getOrElse(idx) { "q_$idx" }
                                         val isCurrent = idx == state.currentIndex
-                                        MuseTrackRow(
-                                            track = item,
-                                            isActive = isCurrent,
-                                            subtitleBadge = when {
-                                                isCurrent -> "در حال پخش"
-                                                item.id in state.autoQueuedIds -> "پیشنهاد خودکار"
-                                                else -> null
-                                            },
-                                            onClick = { controller.playFromQueueIndex(idx) },
-                                            trailing = if (!isCurrent) {
-                                                {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        if (idx > 0 && idx - 1 != state.currentIndex) {
-                                                            IconButton(
-                                                                onClick = { controller.moveQueueItem(idx, idx - 1) },
-                                                                modifier = Modifier.size(34.dp),
-                                                            ) {
-                                                                Icon(
-                                                                    Icons.Rounded.KeyboardArrowUp,
-                                                                    contentDescription = "بالا بردن در صف",
-                                                                    tint = colorScheme.onSurfaceVariant,
-                                                                    modifier = Modifier.size(18.dp),
-                                                                )
-                                                            }
-                                                        }
-                                                        if (idx < state.queue.lastIndex && idx + 1 != state.currentIndex) {
-                                                            IconButton(
-                                                                onClick = { controller.moveQueueItem(idx, idx + 1) },
-                                                                modifier = Modifier.size(34.dp),
-                                                            ) {
-                                                                Icon(
-                                                                    Icons.Rounded.KeyboardArrowDown,
-                                                                    contentDescription = "پایین بردن در صف",
-                                                                    tint = colorScheme.onSurfaceVariant,
-                                                                    modifier = Modifier.size(18.dp),
-                                                                )
-                                                            }
-                                                        }
-                                                        IconButton(
-                                                            onClick = { controller.removeFromQueue(idx) },
-                                                            modifier = Modifier.size(34.dp),
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Rounded.Close,
-                                                                contentDescription = "حذف از صف",
-                                                                tint = colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(18.dp),
+                                        val isDragging = draggingKey == itemKey
+                                        val rowScale by animateFloatAsState(
+                                            targetValue = if (isDragging) 1.03f else 1f,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            label = "queueRowScale",
+                                        )
+
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .zIndex(if (isDragging) 10f else 0f)
+                                                .animateItem()
+                                                .graphicsLayer {
+                                                    translationY = if (isDragging) dragOffsetY else 0f
+                                                    scaleX = rowScale
+                                                    scaleY = rowScale
+                                                    shadowElevation = if (isDragging) 18f else 0f
+                                                }
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(
+                                                    when {
+                                                        isDragging -> colorScheme.surfaceContainerHighest
+                                                        isCurrent -> accent.copy(alpha = 0.14f)
+                                                        else -> colorScheme.surfaceContainer.copy(alpha = 0.45f)
+                                                    },
+                                                )
+                                                .border(
+                                                    width = if (isDragging || isCurrent) 1.dp else 0.dp,
+                                                    color = when {
+                                                        isDragging -> accent.copy(alpha = 0.85f)
+                                                        isCurrent -> accent.copy(alpha = 0.4f)
+                                                        else -> Color.Transparent
+                                                    },
+                                                    shape = RoundedCornerShape(16.dp),
+                                                )
+                                                .then(
+                                                    if (!isCurrent) {
+                                                        Modifier.pointerInput(itemKey) {
+                                                            detectDragGesturesAfterLongPress(
+                                                                onDragStart = {
+                                                                    draggingKey = itemKey
+                                                                    dragOffsetY = 0f
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                                },
+                                                                onDragEnd = {
+                                                                    draggingKey = null
+                                                                    dragOffsetY = 0f
+                                                                },
+                                                                onDragCancel = {
+                                                                    draggingKey = null
+                                                                    dragOffsetY = 0f
+                                                                },
+                                                                onDrag = { change, dragAmount ->
+                                                                    change.consume()
+                                                                    handleDragDelta(itemKey, dragAmount.y)
+                                                                },
                                                             )
                                                         }
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
+                                        ) {
+                                            MuseTrackRow(
+                                                track = item,
+                                                isActive = isCurrent,
+                                                subtitleBadge = when {
+                                                    isCurrent -> "در حال پخش"
+                                                    item.id in state.autoQueuedIds -> "پیشنهاد خودکار"
+                                                    else -> null
+                                                },
+                                                onClick = {
+                                                    if (isCurrent) activeTab = PlayerTab.ARTWORK
+                                                    else controller.playFromQueueIndex(idx)
+                                                },
+                                                trailing = if (!isCurrent) {
+                                                    {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                        ) {
+                                                            IconButton(
+                                                                onClick = { controller.removeFromQueue(idx) },
+                                                                modifier = Modifier.size(34.dp),
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Rounded.Close,
+                                                                    contentDescription = "حذف از صف",
+                                                                    tint = colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(18.dp),
+                                                                )
+                                                            }
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(36.dp)
+                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                    .pointerInput(itemKey) {
+                                                                        detectDragGestures(
+                                                                            onDragStart = {
+                                                                                draggingKey = itemKey
+                                                                                dragOffsetY = 0f
+                                                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                            },
+                                                                            onDragEnd = {
+                                                                                draggingKey = null
+                                                                                dragOffsetY = 0f
+                                                                            },
+                                                                            onDragCancel = {
+                                                                                draggingKey = null
+                                                                                dragOffsetY = 0f
+                                                                            },
+                                                                            onDrag = { change, dragAmount ->
+                                                                                change.consume()
+                                                                                handleDragDelta(itemKey, dragAmount.y)
+                                                                            },
+                                                                        )
+                                                                    },
+                                                                contentAlignment = Alignment.Center,
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Rounded.DragHandle,
+                                                                    contentDescription = "کشیدن برای تغییر ترتیب",
+                                                                    tint = if (isDragging) accent else colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(22.dp),
+                                                                )
+                                                            }
+                                                        }
                                                     }
-                                                }
-                                            } else null,
-                                        )
+                                                } else {
+                                                    null
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
