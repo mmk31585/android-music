@@ -59,11 +59,15 @@ jobs:
 
       - name: Determine release tag
         id: meta
+        env:
+          INPUT_TAG_NAME: ${{ github.event.inputs.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
         run: |
-          if [ -n "${{ github.event.inputs.tag_name }}" ]; then
-            TAG="${{ github.event.inputs.tag_name }}"
-          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            TAG="${{ github.ref_name }}"
+          if [ -n "$INPUT_TAG_NAME" ]; then
+            TAG="$INPUT_TAG_NAME"
+          elif [[ "$REF" == refs/tags/v* ]]; then
+            TAG="$REF_NAME"
           else
             git fetch --tags --force
             LATEST=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n 1 || true)
@@ -77,9 +81,12 @@ jobs:
               TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
             fi
           fi
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Release tag must use the format vMAJOR.MINOR.PATCH."
+            exit 1
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version_name=${TAG#v}" >> "$GITHUB_OUTPUT"
-          echo "version_code=${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           echo "apk_name=MUSE-${TAG}.apk" >> "$GITHUB_OUTPUT"
 
       - name: Build Release APK
@@ -90,7 +97,6 @@ jobs:
           MUSE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew :app:assembleRelease --no-daemon \
-            -PMUSE_VERSION_CODE="${{ steps.meta.outputs.version_code }}" \
             -PMUSE_VERSION_NAME="${{ steps.meta.outputs.version_name }}"
 
       - name: Prepare, verify APK signature, and generate SHA-256

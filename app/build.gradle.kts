@@ -8,6 +8,28 @@ val apiBaseUrl: String = (project.findProperty("MUSE_API_BASE_URL") as? String)
     ?: "https://music-three-coral.vercel.app/api/v1/"
 val googleWebClientId: String = (project.findProperty("MUSE_GOOGLE_WEB_CLIENT_ID") as? String)
     ?: "1002651523497-bmo9lj9in0jeoajq8e8el188lp5d9cmb.apps.googleusercontent.com"
+val appVersionName: String = (project.findProperty("MUSE_VERSION_NAME") as? String)
+    ?.takeIf { it.isNotBlank() } ?: "1.0.5"
+
+fun versionCodeFor(versionName: String): Int {
+    val match = Regex("""^(\d+)\.(\d+)\.(\d+)$""").matchEntire(versionName)
+        ?: error("MUSE_VERSION_NAME must use the format major.minor.patch")
+    val (major, minor, patch) = match.destructured
+    val majorValue = major.toLong()
+    val minorValue = minor.toLong()
+    val patchValue = patch.toLong()
+    require(majorValue <= 2_100) {
+        "MUSE_VERSION_NAME major component exceeds Android's versionCode limit"
+    }
+    require(minorValue < 1_000 && patchValue < 1_000) {
+        "MUSE_VERSION_NAME minor and patch components must be below 1000"
+    }
+    val code = majorValue * 1_000_000 + minorValue * 1_000 + patchValue
+    require(code in 1..2_100_000_000) {
+        "MUSE_VERSION_NAME produces an unsupported Android versionCode"
+    }
+    return code.toInt()
+}
 
 android {
     namespace = "ir.muse.app"
@@ -17,8 +39,8 @@ android {
         applicationId = "ir.muse.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = (project.findProperty("MUSE_VERSION_CODE") as? String)?.toIntOrNull() ?: 2
-        versionName = (project.findProperty("MUSE_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.5"
+        versionCode = versionCodeFor(appVersionName)
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")

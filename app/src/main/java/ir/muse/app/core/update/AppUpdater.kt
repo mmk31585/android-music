@@ -30,6 +30,8 @@ object AppUpdater {
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/mmk31585/android-music/releases/latest"
 
+    private class InvalidUpdateApkException(message: String) : IllegalStateException(message)
+
     /**
      * Checks GitHub Releases for a newer signed APK version.
      * Silently returns null if offline, up to date, or rate-limited.
@@ -56,9 +58,10 @@ object AppUpdater {
             }
 
             val assets = root["assets"]?.jsonArray ?: return@withContext null
+            val expectedApkName = "MUSE-$tag.apk"
             val apkAsset = assets.firstOrNull { elem ->
                 val name = elem.jsonObject["name"]?.jsonPrimitive?.content?.lowercase().orEmpty()
-                name.endsWith(".apk")
+                name == expectedApkName.lowercase()
             }?.jsonObject ?: return@withContext null
 
             val apkUrl = apkAsset["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
@@ -122,6 +125,12 @@ object AppUpdater {
 
                 // Reuse already completed APK if size matches Content-Length exactly
                 if (total > 0L && dest.exists() && dest.length() == total) {
+                    try {
+                        validateDownloadedApk(context, dest, update)
+                    } catch (e: InvalidUpdateApkException) {
+                        dest.delete()
+                        throw e
+                    }
                     withContext(Dispatchers.Main) { onProgress(1f) }
                     return@withContext dest
                 }
@@ -158,6 +167,7 @@ object AppUpdater {
                     throw java.io.IOException("دانلود ناقص بود ($downloaded از $total بایت)")
                 }
 
+                validateDownloadedApk(context, partFile, update)
                 if (dest.exists()) dest.delete()
                 if (!partFile.renameTo(dest)) {
                     partFile.copyTo(dest, overwrite = true)
@@ -168,13 +178,42 @@ object AppUpdater {
                 return@withContext dest
             } catch (e: Exception) {
                 lastError = e
-                if (attempt == maxAttempts) break
+                if (e is InvalidUpdateApkException || attempt == maxAttempts) break
             } finally {
                 conn.disconnect()
             }
         }
 
         throw lastError ?: IllegalStateException("دانلود نسخه جدید ناموفق بود.")
+    }
+
+    private fun validateDownloadedApk(context: Context, apkFile: File, update: AppUpdateInfo) {
+        val apkInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            ?: throw InvalidUpdateApkException("فایل دانلودشده یک بسته نصب معتبر اندروید نیست.")
+        val expectedVersion = update.versionTag.removePrefix("v").removePrefix("V")
+        if (apkInfo.packageName != context.packageName) {
+            throw InvalidUpdateApkException("بسته دانلودشده متعلق به برنامه MUSE نیست.")
+        }
+        if (apkInfo.versionName != expectedVersion) {
+            throw InvalidUpdateApkException("نسخه فایل دانلودشده با نسخه انتشار ${update.versionTag} مطابقت ندارد.")
+        }
+
+        val installedInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val installedVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            installedInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            installedInfo.versionCode.toLong()
+        }
+        val downloadedVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            apkInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            apkInfo.versionCode.toLong()
+        }
+        if (downloadedVersionCode <= installedVersionCode) {
+            throw InvalidUpdateApkException("فایل نسخه ${update.versionTag} قدیمی‌تر از نسخه نصب‌شده است.")
+        }
     }
 
     private fun openFollowingRedirects(initialUrl: String, rangeStart: Long): HttpURLConnection {
