@@ -42,6 +42,11 @@ data class OtpCompleteBody(
 )
 
 @Serializable
+data class GoogleLoginBody(
+    @SerialName("id_token") val idToken: String,
+)
+
+@Serializable
 data class AuthUserDto(
     val id: String,
     val username: String? = null,
@@ -96,6 +101,9 @@ interface AuthApi {
 
     @POST("auth/otp/complete")
     suspend fun completeOtp(@Body body: OtpCompleteBody): ApiEnvelope<OtpVerifyResponseDto>
+
+    @POST("auth/google")
+    suspend fun loginWithGoogle(@Body body: GoogleLoginBody): ApiEnvelope<OtpVerifyResponseDto>
 
     @POST("auth/logout")
     suspend fun logout(): ApiEnvelope<Unit>

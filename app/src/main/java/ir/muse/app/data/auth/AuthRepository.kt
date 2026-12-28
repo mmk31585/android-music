@@ -141,6 +141,22 @@ class AuthRepository(
         data
     }
 
+    suspend fun loginWithGoogle(idToken: String): Result<OtpVerifyResponseDto> = runCatching {
+        val res = api.loginWithGoogle(GoogleLoginBody(idToken = idToken))
+        val data = res.data ?: error(res.message ?: "ورود با گوگل ناموفق بود.")
+        if (data.accessToken.isNullOrBlank() || data.refreshToken.isNullOrBlank()) {
+            error("توکن نشست از سرور دریافت نشد.")
+        }
+        sessionGen.incrementAndGet()
+        tokenStorage.saveTokens(data.accessToken, data.refreshToken)
+        val user = data.user?.toDomain() ?: api.me().data?.toDomain()
+        if (user != null) {
+            persistUser(user)
+            _authState.value = AuthState.Authenticated(user)
+        }
+        data
+    }
+
     suspend fun completeProfile(
         completionToken: String,
         username: String,

@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,8 +36,10 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -57,6 +60,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +87,7 @@ fun AuthScreen(
     onContinueAsGuest: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     var step by remember { mutableStateOf(AuthStep.PHONE) }
     var phone by remember { mutableStateOf("") }
@@ -200,10 +205,61 @@ fun AuthScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("ورود به میوز", style = MaterialTheme.typography.headlineSmall)
                                 Text(
-                                    "شماره موبایلت را وارد کن تا کد تأیید پیامک شود.",
+                                    "با گوگل یا شماره موبایل وارد شو.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant,
                                 )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (loading) return@OutlinedButton
+                                    error = null
+                                    loading = true
+                                    scope.launch {
+                                        when (val gRes = requestGoogleIdToken(context)) {
+                                            is GoogleSignInResult.Success -> {
+                                                authRepository.loginWithGoogle(gRes.idToken)
+                                                    .onSuccess { res ->
+                                                        if (res.isNewUser && onNewUserAuthenticated != null) {
+                                                            onNewUserAuthenticated()
+                                                        } else {
+                                                            onAuthenticated()
+                                                        }
+                                                    }
+                                                    .onFailure {
+                                                        error = it.message ?: "ورود با گوگل ناموفق بود."
+                                                    }
+                                            }
+                                            is GoogleSignInResult.Cancelled -> Unit
+                                            is GoogleSignInResult.Error -> error = gRes.message
+                                        }
+                                        loading = false
+                                    }
+                                },
+                                enabled = !loading,
+                                modifier = Modifier.fillMaxWidth().height(50.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                            ) {
+                                Text(
+                                    text = "ادامه با گوگل",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                HorizontalDivider(modifier = Modifier.weight(1f), color = colorScheme.outlineVariant)
+                                Text(
+                                    text = "یا",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                )
+                                HorizontalDivider(modifier = Modifier.weight(1f), color = colorScheme.outlineVariant)
                             }
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                 OutlinedTextField(

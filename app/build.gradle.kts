@@ -6,6 +6,8 @@ plugins {
 
 val apiBaseUrl: String = (project.findProperty("MUSE_API_BASE_URL") as? String)
     ?: "https://music-three-coral.vercel.app/api/v1/"
+val googleWebClientId: String = (project.findProperty("MUSE_GOOGLE_WEB_CLIENT_ID") as? String)
+    ?: "1002651523497-bmo9lj9in0jeoajq8e8el188lp5d9cmb.apps.googleusercontent.com"
 
 android {
     namespace = "ir.muse.app"
@@ -21,6 +23,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
         buildConfigField("String", "WEB_BASE_URL", "\"https://music-three-coral.vercel.app\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
     }
 
     buildTypes {
@@ -97,6 +100,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.google.identity.googleid)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
