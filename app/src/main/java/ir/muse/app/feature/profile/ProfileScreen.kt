@@ -78,6 +78,7 @@ fun ProfileScreen(
     onLoggedOut: () -> Unit,
     userPreferences: UserPreferencesStore? = null,
     onClearAudioCache: (() -> Unit)? = null,
+    onCheckForUpdate: (suspend () -> Boolean)? = null,
     onOpenParty: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -92,6 +93,8 @@ fun ProfileScreen(
     val audioQuality = userPreferences?.audioQuality?.collectAsState(initial = "auto")?.value ?: "auto"
     val accentName = userPreferences?.accentColor?.collectAsState(initial = "turquoise")?.value ?: "turquoise"
     var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateCheckMessage by remember { mutableStateOf<String?>(null) }
     var audioCacheMb by remember {
         mutableStateOf(dirSizeMb(File(context.filesDir, "muse_audio_cache")))
     }
@@ -290,6 +293,42 @@ fun ProfileScreen(
                 shape = CircleShape,
             ) {
                 Text(if (overlayEnabled) "تنظیمات" else "فعال‌سازی")
+            }
+        }
+
+        if (onCheckForUpdate != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("بروزرسانی برنامه", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+                    Text(
+                        text = updateCheckMessage ?: "نسخه فعلی: v${ir.muse.app.BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(
+                    enabled = !checkingUpdate,
+                    onClick = {
+                        checkingUpdate = true
+                        updateCheckMessage = "در حال بررسی..."
+                        scope.launch {
+                            val hasUpdate = runCatching { onCheckForUpdate() }.getOrDefault(false)
+                            updateCheckMessage = if (hasUpdate) {
+                                "نسخه جدید پیدا شد!"
+                            } else {
+                                "آخرین نسخه (v${ir.muse.app.BuildConfig.VERSION_NAME}) نصب است."
+                            }
+                            checkingUpdate = false
+                        }
+                    },
+                    shape = CircleShape,
+                ) {
+                    Text(if (checkingUpdate) "در حال بررسی" else "بررسی")
+                }
             }
         }
 

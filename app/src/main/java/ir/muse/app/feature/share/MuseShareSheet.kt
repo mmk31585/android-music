@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,7 @@ fun MuseShareSheet(
     var selectedFormat by remember { mutableStateOf(ShareCardFormat.STORY) }
     var includeCover by remember { mutableStateOf(true) }
     var includeWaveform by remember { mutableStateOf(true) }
+    var compactPadding by remember { mutableStateOf(false) }
     var animateLyrics by remember { mutableStateOf(true) }
     var selectedLyrics by remember {
         mutableStateOf(
@@ -106,18 +108,19 @@ fun MuseShareSheet(
             return@LaunchedEffect
         }
         while (true) {
-            delay(1_600L)
+            delay(1_500L)
             animatedLineIndex = (animatedLineIndex + 1) % selectedLyrics.size
         }
     }
 
+    // Show ALL available lyric lines (scrollable) instead of truncating to 6.
     val availableLyrics = remember(lyricLines, initialLyricLine) {
         buildList {
             if (!initialLyricLine.isNullOrBlank()) add(initialLyricLine.trim())
             lyricLines.map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
                 if (line !in this) add(line)
             }
-        }.take(6)
+        }
     }
 
     ModalBottomSheet(
@@ -277,13 +280,15 @@ fun MuseShareSheet(
                 }
             }
 
-            // Theme swatches
+            // Theme swatches (scrollable row — 9 curated palettes including Cover Auto)
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("تم کارت:", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant)
+                Text("تم:", style = MaterialTheme.typography.labelMedium, color = colorScheme.onSurfaceVariant)
                 ShareCardTheme.entries.forEach { theme ->
                     val active = theme == selectedTheme
                     Box(
@@ -326,9 +331,14 @@ fun MuseShareSheet(
                 ToggleChip(label = "موج صدا", selected = includeWaveform, icon = Icons.Rounded.GraphicEq) {
                     includeWaveform = !includeWaveform
                 }
+                if (selectedLyrics.isNotEmpty()) {
+                    ToggleChip(label = "فشرده", selected = compactPadding) {
+                        compactPadding = !compactPadding
+                    }
+                }
             }
 
-            // Optional multi-line lyric quote picker (Spotify style)
+            // Full scrollable multi-line lyric quote picker (1 to 6 lines)
             if (availableLyrics.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
@@ -337,7 +347,7 @@ fun MuseShareSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "انتخاب خط متن (حداکثر ۴ خط):",
+                            text = "انتخاب متن ترانه (۱ تا ۶ خط):",
                             style = MaterialTheme.typography.labelMedium,
                             color = colorScheme.onSurfaceVariant,
                         )
@@ -347,26 +357,59 @@ fun MuseShareSheet(
                             }
                         }
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(168.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colorScheme.surfaceContainerLow)
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         ToggleChip(label = "بدون متن", selected = selectedLyrics.isEmpty()) {
                             selectedLyrics = emptyList()
                         }
                         availableLyrics.forEach { line ->
                             val isSelected = line in selectedLyrics
-                            ToggleChip(
-                                label = line.take(36),
-                                selected = isSelected,
+                            val isRtl = ShareCardGenerator.isRtlText(line)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isSelected) colorScheme.primary.copy(alpha = 0.16f)
+                                        else colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isSelected) colorScheme.primary else Color.Transparent,
+                                        shape = RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable {
+                                        selectedLyrics = if (isSelected) {
+                                            selectedLyrics.filterNot { it == line }
+                                        } else if (selectedLyrics.size < 6) {
+                                            selectedLyrics + line
+                                        } else {
+                                            selectedLyrics.drop(1) + line
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                selectedLyrics = if (isSelected) {
-                                    selectedLyrics.filterNot { it == line }
-                                } else if (selectedLyrics.size < 4) {
-                                    selectedLyrics + line
-                                } else {
-                                    selectedLyrics.drop(1) + line
-                                }
+                                Text(
+                                    text = line,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        textDirection = if (isRtl) TextDirection.Rtl else TextDirection.Ltr,
+                                        textAlign = if (isRtl) TextAlign.Right else TextAlign.Left,
+                                    ),
+                                    color = if (isSelected) colorScheme.primary else colorScheme.onSurface,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
                     }
@@ -388,6 +431,7 @@ fun MuseShareSheet(
                                 includeCover = includeCover,
                                 includeWaveform = includeWaveform,
                                 lyricQuote = selectedLyricQuote,
+                                compactPadding = compactPadding,
                             )
                             ShareCardGenerator.launchImageShare(context, uri, track, selectedLyricQuote)
                             onDismiss()

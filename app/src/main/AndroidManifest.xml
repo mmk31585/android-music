@@ -39,6 +39,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="muse" />
             </intent-filter>
+
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="music-frontend-umber-delta.vercel.app"
+                    android:pathPrefix="/track/" />
+            </intent-filter>
         </activity>
 
         <activity

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.Search
@@ -47,11 +48,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import ir.muse.app.core.designsystem.SurfaceDialog
 
+private enum class TourPermissionKind {
+    NONE,
+    NOTIFICATIONS,
+    OVERLAY,
+}
+
 private data class TourStep(
     val icon: ImageVector,
     val title: String,
     val description: String,
-    val isPermissionStep: Boolean = false,
+    val permissionKind: TourPermissionKind = TourPermissionKind.NONE,
 )
 
 private val tourSteps = listOf(
@@ -77,9 +84,15 @@ private val tourSteps = listOf(
     ),
     TourStep(
         icon = Icons.Rounded.NotificationsActive,
-        title = "کنترل آهنگ روی صفحه قفل و اعلان‌ها",
-        description = "اگر می‌خواهی کنترل پخش، تغییر آهنگ، لایک و متن آهنگ را در نوار اعلان‌ها و صفحه قفل ببینی، اجازه دسترسی بده.",
-        isPermissionStep = true,
+        title = "کنترل آهنگ روی اعلان‌ها",
+        description = "برای نمایش کنترل پخش، تغییر آهنگ، لایک و متن آهنگ در نوار اعلان‌ها اجازه دسترسی بده.",
+        permissionKind = TourPermissionKind.NOTIFICATIONS,
+    ),
+    TourStep(
+        icon = Icons.Rounded.Layers,
+        title = "نمایش پخش‌کننده روی صفحه قفل",
+        description = "برای نمایش پخش‌کننده تمام‌صفحه هنگام قفل بودن گوشی، مجوز «نمایش روی برنامه‌های دیگر» را فعال کن.",
+        permissionKind = TourPermissionKind.OVERLAY,
     ),
 )
 
@@ -87,6 +100,8 @@ private val tourSteps = listOf(
 fun WelcomeTourDialog(
     hasTrackControlsAccess: Boolean = false,
     onRequestTrackControlsAccess: () -> Unit = {},
+    hasOverlayAccess: Boolean = false,
+    onRequestOverlayAccess: () -> Unit = {},
     onFinish: () -> Unit,
 ) {
     var stepIndex by remember { mutableIntStateOf(0) }
@@ -143,9 +158,29 @@ fun WelcomeTourDialog(
                         color = colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
-                    if (current.isPermissionStep) {
+                    if (current.permissionKind != TourPermissionKind.NONE) {
+                        val isGranted = if (current.permissionKind == TourPermissionKind.NOTIFICATIONS) {
+                            hasTrackControlsAccess
+                        } else {
+                            hasOverlayAccess
+                        }
+                        val onRequest = if (current.permissionKind == TourPermissionKind.NOTIFICATIONS) {
+                            onRequestTrackControlsAccess
+                        } else {
+                            onRequestOverlayAccess
+                        }
+                        val grantedLabel = if (current.permissionKind == TourPermissionKind.NOTIFICATIONS) {
+                            "دسترسی کنترل‌ها فعال است"
+                        } else {
+                            "مجوز نمایش روی صفحه فعال است"
+                        }
+                        val requestLabel = if (current.permissionKind == TourPermissionKind.NOTIFICATIONS) {
+                            "فعال‌سازی کنترل‌های پخش"
+                        } else {
+                            "فعال‌سازی نمایش روی صفحه"
+                        }
                         Spacer(Modifier.height(2.dp))
-                        if (hasTrackControlsAccess) {
+                        if (isGranted) {
                             Row(
                                 modifier = Modifier
                                     .clip(CircleShape)
@@ -161,7 +196,7 @@ fun WelcomeTourDialog(
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
-                                    text = "دسترسی کنترل‌ها فعال است",
+                                    text = grantedLabel,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold,
@@ -169,16 +204,16 @@ fun WelcomeTourDialog(
                             }
                         } else {
                             OutlinedButton(
-                                onClick = onRequestTrackControlsAccess,
+                                onClick = onRequest,
                                 shape = CircleShape,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    imageVector = current.icon,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Spacer(Modifier.size(8.dp))
-                                Text("فعال‌سازی کنترل‌های پخش")
+                                Text(requestLabel)
                             }
                         }
                     }

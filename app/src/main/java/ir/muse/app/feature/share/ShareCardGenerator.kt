@@ -63,6 +63,33 @@ enum class ShareCardTheme(
         textPrimary = Color.parseColor("#FFFBEB"),
         textSecondary = Color.parseColor("#FDE68A"),
     ),
+    ROSE(
+        label = "رز",
+        bgTop = Color.parseColor("#881337"),
+        bgBottom = Color.parseColor("#1A0710"),
+        cardBg = Color.parseColor("#260E18"),
+        accent = Color.parseColor("#FB7185"),
+        textPrimary = Color.parseColor("#FFF1F2"),
+        textSecondary = Color.parseColor("#FECDD3"),
+    ),
+    VIOLET(
+        label = "بنفش",
+        bgTop = Color.parseColor("#4C1D95"),
+        bgBottom = Color.parseColor("#0D0817"),
+        cardBg = Color.parseColor("#1A102E"),
+        accent = Color.parseColor("#C4B5FD"),
+        textPrimary = Color.parseColor("#F5F3FF"),
+        textSecondary = Color.parseColor("#DDD6FE"),
+    ),
+    MIDNIGHT(
+        label = "شب آبی",
+        bgTop = Color.parseColor("#0C4A6E"),
+        bgBottom = Color.parseColor("#050B14"),
+        cardBg = Color.parseColor("#0E1A2B"),
+        accent = Color.parseColor("#38BDF8"),
+        textPrimary = Color.parseColor("#F0F9FF"),
+        textSecondary = Color.parseColor("#BAE6FD"),
+    ),
     LIGHT(
         label = "روشن",
         bgTop = Color.parseColor("#F1F5F9"),
@@ -84,6 +111,7 @@ enum class ShareCardTheme(
 }
 
 enum class ShareCardFormat(val label: String, val width: Int, val height: Int) {
+    SQUARE("مربع ۱:۱", 1080, 1080),
     POST("کارت ۴:۵", 1080, 1350),
     STORY("استوری ۹:۱۶", 1080, 1920),
 }
@@ -109,7 +137,7 @@ object ShareCardGenerator {
             append(" — ")
             append(track.artistName)
         }
-        append("\n🎧 شنیدن در میوز:\n")
+        append("\n✨ همین الان در میوز بشنو:\n")
         append(trackShareUrl(track))
     }
 
@@ -121,6 +149,8 @@ object ShareCardGenerator {
         includeCover: Boolean,
         includeWaveform: Boolean,
         lyricQuote: String?,
+        compactPadding: Boolean = false,
+        customAccent: Int? = null,
     ): Uri = withContext(Dispatchers.IO) {
         val coverBitmap = if (includeCover && !track.coverUrl.isNullOrBlank()) {
             fetchBitmap(track.coverUrl)
@@ -135,6 +165,8 @@ object ShareCardGenerator {
             format = format,
             includeWaveform = includeWaveform,
             lyricQuote = lyricQuote?.trim()?.takeIf { it.isNotEmpty() },
+            compactPadding = compactPadding,
+            customAccent = customAccent,
         )
 
         val dir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
@@ -146,7 +178,7 @@ object ShareCardGenerator {
         }
         val file = File(dir, "muse_share_${track.id}_${format.name.lowercase()}.jpg")
         FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 94, out)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 98, out)
         }
         bitmap.recycle()
         coverBitmap?.recycle()
@@ -216,6 +248,8 @@ object ShareCardGenerator {
         format: ShareCardFormat,
         includeWaveform: Boolean,
         lyricQuote: String?,
+        compactPadding: Boolean = false,
+        customAccent: Int? = null,
     ): Bitmap {
         val w = format.width
         val h = format.height
@@ -223,11 +257,14 @@ object ShareCardGenerator {
         val canvas = Canvas(bitmap)
 
         // Resolve dynamic palette from cover bitmap when COVER theme is selected
-        val (effectiveBgTop, effectiveBgBottom, effectiveAccent) = if (theme == ShareCardTheme.COVER && cover != null) {
+        val (baseBgTop, baseBgBottom, baseAccent) = if (theme == ShareCardTheme.COVER && cover != null) {
             extractDynamicColors(cover)
         } else {
             Triple(theme.bgTop, theme.bgBottom, theme.accent)
         }
+        val effectiveBgTop = baseBgTop
+        val effectiveBgBottom = baseBgBottom
+        val effectiveAccent = customAccent ?: baseAccent
 
         // Full-bleed gradient background
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -269,7 +306,7 @@ object ShareCardGenerator {
         // Dynamically size the card height when lyrics are included so 1-line quotes
         // never leave awkward empty space inside the card.
         val cardMarginX = 76f
-        val innerPad = 64f
+        val innerPad = if (compactPadding) 46f else 64f
         val quoteLines = lyricQuote
             ?.split('\n')
             ?.map { it.trim() }
@@ -280,8 +317,9 @@ object ShareCardGenerator {
         val quoteWidth = (w - cardMarginX * 2 - innerPad * 2).toInt()
         val quoteFontSize = when {
             !hasQuote -> 50f
-            quoteLines.size == 1 && lyricQuote!!.length <= 42 -> 58f
-            lyricQuote!!.length > 110 || quoteLines.size >= 4 -> 42f
+            quoteLines.size == 1 && lyricQuote!!.length <= 42 -> 60f
+            lyricQuote!!.length > 130 || quoteLines.size >= 5 -> 38f
+            lyricQuote.length > 90 || quoteLines.size >= 4 -> 42f
             else -> 50f
         }
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -303,16 +341,17 @@ object ShareCardGenerator {
             quoteLayouts.sumOf { it.height }.toFloat() + quoteGap * (quoteLayouts.size - 1)
         }
 
-        val maxCardTop = if (format == ShareCardFormat.STORY) 210f else 96f
-        val maxCardBottom = h - (if (format == ShareCardFormat.STORY) 210f else 96f)
+        val maxCardTop = if (format == ShareCardFormat.STORY) 210f else if (format == ShareCardFormat.SQUARE) 72f else 96f
+        val maxCardBottom = h - maxCardTop
         val waveformReserve = if (includeWaveform) 120f else 0f
         val footerReserve = 120f
+        val verticalGap = if (compactPadding) 36f else 58f
         val cardTop: Float
         val cardBottom: Float
         if (hasQuote) {
-            val miniArt = 132f
-            val desiredHeight = (innerPad + miniArt + 58f + totalQuoteHeight + 58f + waveformReserve + footerReserve)
-                .coerceIn(580f, maxCardBottom - maxCardTop)
+            val miniArt = if (compactPadding) 112f else 132f
+            val desiredHeight = (innerPad + miniArt + verticalGap + totalQuoteHeight + verticalGap + waveformReserve + footerReserve)
+                .coerceIn(500f, maxCardBottom - maxCardTop)
             cardTop = (h - desiredHeight) / 2f
             cardBottom = cardTop + desiredHeight
         } else {

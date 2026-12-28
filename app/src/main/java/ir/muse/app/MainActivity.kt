@@ -109,7 +109,9 @@ private enum class MainTab { HOME, SEARCH, LIBRARY }
 
 class MainActivity : ComponentActivity() {
     private var openPlayerSignal by mutableStateOf(0)
+    private var deepLinkTrackId by mutableStateOf<String?>(null)
     private var hasNotificationPermission by mutableStateOf(false)
+    private var hasOverlayPermission by mutableStateOf(false)
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -121,6 +123,11 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun checkOverlayPermission(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+            android.provider.Settings.canDrawOverlays(this)
+    }
+
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !checkNotificationPermission()) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -129,14 +136,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestOverlayPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !checkOverlayPermission()) {
+            val intent = Intent(
+                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:$packageName"),
+            )
+            runCatching { startActivity(intent) }
+        } else {
+            hasOverlayPermission = true
+        }
+    }
+
+    private fun extractTrackIdFromIntent(intent: Intent?): String? {
+        val data = intent?.data ?: return null
+        val scheme = data.scheme?.lowercase()
+        val segments = data.pathSegments
+        return when {
+            scheme == "muse" && data.host?.lowercase() == "track" -> segments.firstOrNull()?.takeIf { it.isNotBlank() }
+            (scheme == "https" || scheme == "http") && segments.size >= 2 && segments[0] == "track" ->
+                segments[1].takeIf { it.isNotBlank() }
+            else -> null
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         hasNotificationPermission = checkNotificationPermission()
+        hasOverlayPermission = checkOverlayPermission()
         enableEdgeToEdge()
 
         if (intent?.getBooleanExtra(MusePlaybackService.EXTRA_OPEN_PLAYER, false) == true) {
             openPlayerSignal++
+        }
+        extractTrackIdFromIntent(intent)?.let { id ->
+            deepLinkTrackId = id
         }
 
         val container = (application as MuseApplication).container
@@ -146,8 +181,12 @@ class MainActivity : ComponentActivity() {
             MuseAppRoot(
                 container = container,
                 openPlayerSignal = openPlayerSignal,
+                deepLinkTrackId = deepLinkTrackId,
+                onDeepLinkConsumed = { deepLinkTrackId = null },
                 hasTrackControlsAccess = hasNotificationPermission,
                 onRequestTrackControlsAccess = { requestNotificationPermission() },
+                hasOverlayAccess = hasOverlayPermission,
+                onRequestOverlayAccess = { requestOverlayPermission() },
             )
         }
     }
@@ -155,6 +194,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hasNotificationPermission = checkNotificationPermission()
+        hasOverlayPermission = checkOverlayPermission()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -163,6 +203,9 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(MusePlaybackService.EXTRA_OPEN_PLAYER, false)) {
             openPlayerSignal++
         }
+        extractTrackIdFromIntent(intent)?.let { id ->
+            deepLinkTrackId = id
+        }
     }
 }
 
@@ -170,8 +213,12 @@ class MainActivity : ComponentActivity() {
 private fun MuseAppRoot(
     container: AppContainer,
     openPlayerSignal: Int,
+    deepLinkTrackId: String?,
+    onDeepLinkConsumed: () -> Unit,
     hasTrackControlsAccess: Boolean,
     onRequestTrackControlsAccess: () -> Unit,
+    hasOverlayAccess: Boolean,
+    onRequestOverlayAccess: () -> Unit,
 ) {
     val authState by container.authRepository.authState.collectAsState()
     // Recomposition isolation: only observe trackId & presence at root so 500ms position ticks
@@ -192,6 +239,16 @@ private fun MuseAppRoot(
     LaunchedEffect(Unit) {
         if (!BuildConfig.DEBUG) {
             availableUpdate = AppUpdater.checkForUpdate()
+        }
+    }
+
+    LaunchedEffect(deepLinkTrackId) {
+        val targetId = deepLinkTrackId ?: return@LaunchedEffect
+        onDeepLinkConsumed()
+        showPlayer = true
+        container.musicRepository.resolvePlaybackTrack(targetId).onSuccess { track ->
+            container.playbackController.playTrack(track)
+            showPlayer = true
         }
     }
 
@@ -366,11 +423,7 @@ private fun MuseAppRoot(
                                 text = {
                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Text(
-                                            text = if (update.releaseNotes.isNotBlank()) {
-                                                update.releaseNotes
-                                            } else {
-                                                "نسخه جدید با بهبود عملکرد و رفع اشکالات آماده نصب است. اطلاعات و کش آفلاین شما حفظ می‌شود."
-                                            },
+                                            text = "نسخه ${update.versionTag} آماده نصب است (نسخه فعلی: v${BuildConfig.VERSION_NAME}).",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary,
                                         )
@@ -479,6 +532,8 @@ private fun MuseAppRoot(
                             WelcomeTourDialog(
                                 hasTrackControlsAccess = hasTrackControlsAccess,
                                 onRequestTrackControlsAccess = onRequestTrackControlsAccess,
+                                hasOverlayAccess = hasOverlayAccess,
+                                onRequestOverlayAccess = onRequestOverlayAccess,
                                 onFinish = {
                                     showTour = false
                                     appScope.launch { container.userPreferences.setHasSeenTour(true) }
@@ -506,6 +561,14 @@ private fun MuseAppRoot(
                                 },
                                 userPreferences = container.userPreferences,
                                 onClearAudioCache = { container.clearAudioCache() },
+                                onCheckForUpdate = {
+                                    val found = AppUpdater.checkForUpdate()
+                                    if (found != null) {
+                                        availableUpdate = found
+                                        showProfile = false
+                                    }
+                                    found != null
+                                },
                                 onOpenParty = if (isAdmin) {
                                     {
                                         showProfile = false

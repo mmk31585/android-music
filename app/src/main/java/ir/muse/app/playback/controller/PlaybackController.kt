@@ -388,7 +388,11 @@ class PlaybackController(
             .build()
     }
 
-    fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
+    fun playTrack(
+        track: Track,
+        queue: List<Track> = listOf(track),
+        startPositionMs: Long = 0L,
+    ) {
         connect()
         expandJob?.cancel()
         val gen = ++queueGen
@@ -416,8 +420,9 @@ class PlaybackController(
                 }
                 return@launch
             }
+            val safeStartMs = startPositionMs.coerceAtLeast(0L)
             trackCache[resolvedTrack.id] = resolvedTrack
-            saveLastPlayback(resolvedTrack.id, 0L)
+            saveLastPlayback(resolvedTrack.id, safeStartMs)
 
             val updatedQueue = effectiveQueue.map { if (it.id == resolvedTrack.id) resolvedTrack else it }
             val startIndex = updatedQueue.indexOfFirst { it.id == resolvedTrack.id }.coerceAtLeast(0)
@@ -427,7 +432,7 @@ class PlaybackController(
                     currentTrack = resolvedTrack,
                     queue = updatedQueue,
                     currentIndex = startIndex,
-                    positionMs = 0L,
+                    positionMs = safeStartMs,
                     durationMs = resolvedTrack.durationSeconds * 1000L,
                     isBuffering = true,
                     autoQueuedIds = emptySet(),
@@ -448,7 +453,7 @@ class PlaybackController(
                     return@launch
                 }
             }
-            mc.setMediaItems(updatedQueue.map { it.toMediaItem() }, startIndex, 0L)
+            mc.setMediaItems(updatedQueue.map { it.toMediaItem() }, startIndex, safeStartMs)
             mc.shuffleModeEnabled = _state.value.shuffleMode == ShuffleMode.QUEUE
             mc.prepare()
             mc.play()
@@ -541,7 +546,11 @@ class PlaybackController(
         val mc = controller ?: return
         if (mc.mediaItemCount == 0) {
             val saved = _state.value.currentTrack ?: return
-            playTrack(saved, _state.value.queue.ifEmpty { listOf(saved) })
+            playTrack(
+                track = saved,
+                queue = _state.value.queue.ifEmpty { listOf(saved) },
+                startPositionMs = _state.value.positionMs.coerceAtLeast(0L),
+            )
             return
         }
         fadeJob?.cancel()
