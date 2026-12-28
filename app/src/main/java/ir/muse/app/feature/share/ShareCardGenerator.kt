@@ -495,7 +495,7 @@ object ShareCardGenerator {
             val waveWidth = cardRect.width() - innerPad * 2
             val step = waveWidth / barCount
             val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = theme.accent
+                color = effectiveAccent
             }
             val dimBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(85, Color.red(theme.textSecondary), Color.green(theme.textSecondary), Color.blue(theme.textSecondary))
@@ -515,7 +515,7 @@ object ShareCardGenerator {
         // Crisp MUSE brand footer
         val footerY = cardBottom - 62f
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = theme.accent
+            color = effectiveAccent
             textSize = 34f
             letterSpacing = 0.22f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
