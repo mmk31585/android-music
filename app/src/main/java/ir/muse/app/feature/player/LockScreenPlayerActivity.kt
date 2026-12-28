@@ -368,14 +368,46 @@ private fun LockScreenPlayerScreen(
                             listState.animateScrollToItem((liveIndex - 2).coerceAtLeast(0))
                         }
                     }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable { showFullLyrics = false },
-                        contentPadding = PaddingValues(vertical = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
-                    ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                    .clickable { showFullLyrics = false }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "بازگشت به کاور",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "بازگشت به کاور",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clickable { showFullLyrics = false },
+                            contentPadding = PaddingValues(vertical = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                        ) {
                         itemsIndexed(currentLyrics.lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
                             val isActive = hasTimestamps && idx == liveIndex
                             val distance = if (hasTimestamps && liveIndex >= 0) kotlin.math.abs(idx - liveIndex) else 0
@@ -428,6 +460,7 @@ private fun LockScreenPlayerScreen(
                                     .clickable(enabled = hasTimestamps) { controller.seekTo(line.timeMs) }
                                     .padding(horizontal = 18.dp, vertical = 2.dp),
                             )
+                        }
                         }
                     }
                 } else {

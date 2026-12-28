@@ -618,19 +618,54 @@ class PlaybackController(
 
     fun setShuffleMode(mode: ShuffleMode) {
         saveShuffleMode(mode)
-        controller?.shuffleModeEnabled = (mode == ShuffleMode.QUEUE)
+        val mc = controller
+        // We manage queue order directly in real time for QUEUE / SIMILAR / CATALOG so the Queue UI
+        // always matches actual upcoming playback order immediately.
+        mc?.shuffleModeEnabled = false
         _state.update {
             it.copy(
                 shuffleEnabled = mode != ShuffleMode.OFF,
                 shuffleMode = mode,
             )
         }
-        val current = _state.value.currentTrack
-        if (current != null && (mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG)) {
-            val remaining = (_state.value.queue.size - 1 - _state.value.currentIndex).coerceAtLeast(0)
-            if (remaining <= 2) {
+        val current = _state.value.currentTrack ?: return
+        val curIdx = _state.value.currentIndex
+        when (mode) {
+            ShuffleMode.QUEUE -> {
+                val curQueue = _state.value.queue
+                if (curIdx in curQueue.indices && curIdx + 1 < curQueue.size) {
+                    val beforeAndCurrent = curQueue.subList(0, curIdx + 1)
+                    val shuffledUpcoming = curQueue.subList(curIdx + 1, curQueue.size).shuffled()
+                    val updatedQueue = beforeAndCurrent + shuffledUpcoming
+                    if (mc != null && mc.mediaItemCount > curIdx + 1) {
+                        for (i in mc.mediaItemCount - 1 downTo curIdx + 1) {
+                            mc.removeMediaItem(i)
+                        }
+                        mc.addMediaItems(shuffledUpcoming.map { it.toMediaItem() })
+                    }
+                    _state.update { it.copy(queue = updatedQueue) }
+                }
+            }
+            ShuffleMode.SIMILAR, ShuffleMode.CATALOG -> {
+                val curQueue = _state.value.queue
+                val autoIds = _state.value.autoQueuedIds
+                // Drop old auto-queued upcoming tracks so the queue visibly refreshes for the new mode.
+                if (curIdx in curQueue.indices && autoIds.isNotEmpty()) {
+                    val keptUpcoming = curQueue.subList(curIdx + 1, curQueue.size).filter { it.id !in autoIds }
+                    val updatedQueue = curQueue.subList(0, curIdx + 1) + keptUpcoming
+                    if (mc != null && mc.mediaItemCount > curIdx + 1) {
+                        for (i in mc.mediaItemCount - 1 downTo curIdx + 1) {
+                            mc.removeMediaItem(i)
+                        }
+                        if (keptUpcoming.isNotEmpty()) {
+                            mc.addMediaItems(keptUpcoming.map { it.toMediaItem() })
+                        }
+                    }
+                    _state.update { it.copy(queue = updatedQueue, autoQueuedIds = emptySet()) }
+                }
                 expandQueueForMode(seedTrack = current, mode = mode, playNextIfIdle = false)
             }
+            ShuffleMode.OFF -> Unit
         }
     }
 
@@ -703,8 +738,34 @@ class PlaybackController(
                 val nextQueue = s.queue.toMutableList().apply {
                     if (index in indices) removeAt(index)
                 }
-                s.copy(queue = nextQueue)
+                val nextIdx = when {
+                    index < s.currentIndex -> (s.currentIndex - 1).coerceAtLeast(0)
+                    else -> s.currentIndex.coerceIn(0, (nextQueue.size - 1).coerceAtLeast(0))
+                }
+                s.copy(queue = nextQueue, currentIndex = nextIdx)
             }
+        }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        val mc = controller ?: return
+        val curQueue = _state.value.queue
+        if (fromIndex == toIndex) return
+        if (fromIndex !in curQueue.indices || toIndex !in curQueue.indices) return
+        if (fromIndex in 0 until mc.mediaItemCount && toIndex in 0 until mc.mediaItemCount) {
+            mc.moveMediaItem(fromIndex, toIndex)
+        }
+        _state.update { s ->
+            val mutable = s.queue.toMutableList()
+            val moved = mutable.removeAt(fromIndex)
+            mutable.add(toIndex, moved)
+            val newCurrentIndex = when {
+                s.currentIndex == fromIndex -> toIndex
+                fromIndex < s.currentIndex && toIndex >= s.currentIndex -> s.currentIndex - 1
+                fromIndex > s.currentIndex && toIndex <= s.currentIndex -> s.currentIndex + 1
+                else -> s.currentIndex
+            }
+            s.copy(queue = mutable, currentIndex = newCurrentIndex)
         }
     }
 

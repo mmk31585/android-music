@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -1124,17 +1125,52 @@ fun FullscreenPlayerScreen(
                                         MuseTrackRow(
                                             track = item,
                                             isActive = isCurrent,
-                                            subtitleBadge = if (item.id in state.autoQueuedIds) "پیشنهاد خودکار" else null,
+                                            subtitleBadge = when {
+                                                isCurrent -> "در حال پخش"
+                                                item.id in state.autoQueuedIds -> "پیشنهاد خودکار"
+                                                else -> null
+                                            },
                                             onClick = { controller.playFromQueueIndex(idx) },
                                             trailing = if (!isCurrent) {
                                                 {
-                                                    IconButton(onClick = { controller.removeFromQueue(idx) }) {
-                                                        Icon(
-                                                            Icons.Rounded.Close,
-                                                            contentDescription = "حذف از صف",
-                                                            tint = colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        if (idx > 0 && idx - 1 != state.currentIndex) {
+                                                            IconButton(
+                                                                onClick = { controller.moveQueueItem(idx, idx - 1) },
+                                                                modifier = Modifier.size(34.dp),
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Rounded.KeyboardArrowUp,
+                                                                    contentDescription = "بالا بردن در صف",
+                                                                    tint = colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(18.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        if (idx < state.queue.lastIndex && idx + 1 != state.currentIndex) {
+                                                            IconButton(
+                                                                onClick = { controller.moveQueueItem(idx, idx + 1) },
+                                                                modifier = Modifier.size(34.dp),
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Rounded.KeyboardArrowDown,
+                                                                    contentDescription = "پایین بردن در صف",
+                                                                    tint = colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(18.dp),
+                                                                )
+                                                            }
+                                                        }
+                                                        IconButton(
+                                                            onClick = { controller.removeFromQueue(idx) },
+                                                            modifier = Modifier.size(34.dp),
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.Close,
+                                                                contentDescription = "حذف از صف",
+                                                                tint = colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             } else null,
