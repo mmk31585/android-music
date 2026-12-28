@@ -242,16 +242,6 @@ private fun MuseAppRoot(
         }
     }
 
-    LaunchedEffect(deepLinkTrackId) {
-        val targetId = deepLinkTrackId ?: return@LaunchedEffect
-        onDeepLinkConsumed()
-        showPlayer = true
-        container.musicRepository.resolvePlaybackTrack(targetId).onSuccess { track ->
-            container.playbackController.playTrack(track)
-            showPlayer = true
-        }
-    }
-
     LaunchedEffect(hasSeenTour, authState) {
         if (!hasSeenTour && authState !is AuthState.Loading) {
             showTour = true
@@ -262,6 +252,15 @@ private fun MuseAppRoot(
     var detailStack by remember { mutableStateOf<List<DetailTarget>>(emptyList()) }
     val activeDetail = detailStack.lastOrNull()
     var showPlayer by remember { mutableStateOf(false) }
+    LaunchedEffect(deepLinkTrackId) {
+        val targetId = deepLinkTrackId ?: return@LaunchedEffect
+        onDeepLinkConsumed()
+        showPlayer = true
+        container.musicRepository.resolvePlaybackTrack(targetId).onSuccess { track ->
+            container.playbackController.playTrack(track)
+            showPlayer = true
+        }
+    }
     var showProfile by remember { mutableStateOf(false) }
     var showParty by remember { mutableStateOf(false) }
     var showTasteOnboarding by remember { mutableStateOf(false) }
