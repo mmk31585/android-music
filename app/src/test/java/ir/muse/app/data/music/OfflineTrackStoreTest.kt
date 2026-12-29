@@ -1,0 +1,71 @@
+package ir.muse.app.data.music
+
+import ir.muse.app.domain.model.Track
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OfflineTrackStoreTest {
+
+    @Test
+    fun `recordPlayed enforces LRU cap and cross-references SimpleCache bytes`() {
+        var now = 1_000L
+        val cacheBytes = mutableMapOf<String, Long>()
+        val store = OfflineTrackStore(
+            prefs = null,
+            cachedBytesProvider = { id -> cacheBytes[id] ?: 0L },
+            minCachedBytes = 32L * 1024L,
+            maxEntries = 3,
+            clockMs = { now += 100L; now },
+        )
+
+        cacheBytes["t1"] = 128L * 1024L
+        cacheBytes["t2"] = 10L * 1024L // below threshold
+        cacheBytes["t3"] = 64L * 1024L
+        cacheBytes["t4"] = 96L * 1024L
+
+        store.recordPlayed(Track(id = "t1", title = "One"))
+        store.recordPlayed(Track(id = "t2", title = "Two"))
+        store.recordPlayed(Track(id = "t3", title = "Three"))
+        // Adding t4 evicts t1 (oldest) because maxEntries = 3
+        store.recordPlayed(Track(id = "t4", title = "Four"))
+
+        assertEquals(3, store.indexedCount())
+        val playable = store.getPlayableTracks()
+        assertEquals(listOf("t4", "t3"), playable.map { it.id })
+        assertFalse(store.isTrackCached("t2"))
+        assertTrue(store.isTrackCached("t4"))
+
+        // Evicting t3 from SimpleCache removes it from playable offline list on refresh
+        cacheBytes["t3"] = 0L
+        assertEquals(listOf("t4"), store.refresh().map { it.id })
+    }
+
+    @Test
+    fun `recordPlayed strips presigned S3 streamUrl and clear resets state`() {
+        val cacheBytes = mapOf("t1" to 256L * 1024L)
+        val store = OfflineTrackStore(
+            prefs = null,
+            cachedBytesProvider = { cacheBytes[it] ?: 0L },
+            minCachedBytes = 32L * 1024L,
+        )
+
+        store.recordPlayed(
+            Track(
+                id = "t1",
+                title = "Song",
+                streamUrl = "https://s3.example.com/t1.mp3?X-Amz-Signature=abc",
+            ),
+        )
+
+        val playable = store.offlineTracks.value
+        assertEquals(1, playable.size)
+        assertNull(playable.first().streamUrl)
+
+        store.clear()
+        assertEquals(0, store.indexedCount())
+        assertTrue(store.offlineTracks.value.isEmpty())
+    }
+}

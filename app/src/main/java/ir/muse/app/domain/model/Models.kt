@@ -115,6 +115,21 @@ data class Lyrics(
     val plainText: String = "",
 )
 
+data class HomeFeedSection(
+    val id: String,
+    val title: String,
+    val titleFa: String? = null,
+    val subtitle: String? = null,
+    val type: String = "track",
+    val reasonCode: String? = null,
+    val tasteBreaker: Boolean = false,
+    val items: List<Track> = emptyList(),
+    val seedTrack: Track? = null,
+) {
+    val displayTitle: String
+        get() = titleFa?.takeIf { it.isNotBlank() } ?: title
+}
+
 data class HomeFeed(
     val featured: List<Track> = emptyList(),
     val newReleases: List<Track> = emptyList(),
@@ -124,6 +139,9 @@ data class HomeFeed(
     val discoverWeekly: List<Track> = emptyList(),
     val becauseYouListened: List<Track> = emptyList(),
     val becauseSeedTitle: String? = null,
+    val sections: List<HomeFeedSection> = emptyList(),
+    val tasteBreakerTracks: List<Track> = emptyList(),
+    val fromCacheOrOffline: Boolean = false,
 )
 
 data class SearchResults(

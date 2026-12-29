@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,7 +51,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +67,8 @@ import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseBrandMark
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
+import ir.muse.app.core.designsystem.MuseOfflineBanner
+import ir.muse.app.core.designsystem.MuseOfflineShelf
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackActionsSheet
@@ -74,8 +79,20 @@ import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.data.music.NotificationApi
 import ir.muse.app.data.music.NotificationItem
 import ir.muse.app.domain.model.HomeFeed
+import ir.muse.app.domain.model.HomeFeedSection
 import ir.muse.app.domain.model.Track
 import java.util.Calendar
+
+private fun defaultSectionTitleFa(section: HomeFeedSection): String {
+    section.titleFa?.takeIf { it.isNotBlank() }?.let { return it }
+    return when {
+        section.id.equals("from_your_artists", ignoreCase = true) -> "بیشتر از هنرمندان محبوب تو"
+        section.id.equals("your_genres", ignoreCase = true) -> "محبوب در سبک‌های مورد علاقه‌ات"
+        section.id.equals("trending", ignoreCase = true) -> "داغ و پرشنیده"
+        section.tasteBreaker -> "خارج از سلیقه معمول"
+        else -> section.title
+    }
+}
 
 private fun greetingForNow(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
     in 5..11 -> "صبح بخیر"
@@ -103,9 +120,11 @@ fun HomeScreen(
     onOpenArtist: ((String) -> Unit)? = null,
     onOpenAlbum: ((String) -> Unit)? = null,
     notificationApi: NotificationApi? = null,
+    isOnline: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val likedIds by musicRepository.likedTrackIds.collectAsState()
+    val offlineTracks by musicRepository.offlineTracks.collectAsState()
     var feed by remember { mutableStateOf<HomeFeed?>(null) }
     var randomTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var randomReloadKey by remember { mutableIntStateOf(0) }
@@ -279,7 +298,15 @@ fun HomeScreen(
         )
     }
 
-    LaunchedEffect(reloadKey, isGuest) {
+    LaunchedEffect(reloadKey, isGuest, isOnline) {
+        withContext(Dispatchers.IO) {
+            musicRepository.refreshOfflineTracks()
+        }
+        if (!isOnline && feed == null) {
+            loading = false
+            error = "اتصال اینترنت برقرار نیست."
+            return@LaunchedEffect
+        }
         loading = true
         error = null
         musicRepository.getHomeFeed(isGuest = isGuest, forceRefresh = reloadKey > 0)
@@ -288,8 +315,14 @@ fun HomeScreen(
         loading = false
     }
 
-    LaunchedEffect(randomReloadKey, feed) {
+    LaunchedEffect(randomReloadKey, feed, isOnline) {
+        if (!isOnline) return@LaunchedEffect
         val currentFeed = feed
+        val tbTracks = currentFeed?.tasteBreakerTracks
+        if (!tbTracks.isNullOrEmpty() && randomReloadKey == 0) {
+            randomTracks = tbTracks.take(12)
+            return@LaunchedEffect
+        }
         musicRepository.getRandomTracks(limit = 24)
             .onSuccess { fetched ->
                 val knownIds = buildSet {
@@ -301,19 +334,26 @@ fun HomeScreen(
                     currentFeed?.becauseYouListened?.forEach { add(it.id) }
                 }
                 val previousIds = randomTracks.map { it.id }.toSet()
-                val outside = fetched.filter { it.id !in knownIds && (randomReloadKey == 0 || it.id !in previousIds) }
-                val fallback = fetched.filter { it.id !in knownIds }
+                val tbPool = currentFeed?.tasteBreakerTracks.orEmpty()
+                val combined = (tbPool + fetched).distinctBy { it.id }
+                val outside = combined.filter { it.id !in knownIds && (randomReloadKey == 0 || it.id !in previousIds) }
+                val fallback = combined.filter { it.id !in knownIds }
                 randomTracks = when {
                     outside.size >= 4 -> outside.shuffled().take(12)
                     fallback.size >= 4 -> fallback.shuffled().take(12)
-                    else -> fetched.shuffled().take(12)
+                    else -> combined.shuffled().take(12)
                 }
             }
     }
 
+    val isOfflineState = !isOnline || error != null || feed?.fromCacheOrOffline == true
+
     PullToRefreshBox(
         isRefreshing = loading && feed != null,
-        onRefresh = { reloadKey++ },
+        onRefresh = {
+            reloadKey++
+            randomReloadKey++
+        },
         modifier = Modifier.fillMaxSize(),
     ) {
     LazyColumn(
@@ -422,6 +462,26 @@ fun HomeScreen(
         }
 
         // Guest Sign-In Banner — encourages users to log in for personalized experience
+        if (isOfflineState) {
+            item(key = "home_offline_banner") {
+                MuseOfflineBanner(
+                    onRetry = {
+                        reloadKey++
+                        randomReloadKey++
+                    },
+                )
+            }
+        }
+
+        if (isOfflineState && offlineTracks.isNotEmpty()) {
+            item(key = "home_offline_shelf") {
+                MuseOfflineShelf(
+                    tracks = offlineTracks,
+                    onPlayTrack = onPlayTrack,
+                )
+            }
+        }
+
         if (isGuest) {
             item(key = "guest_login_banner") {
                 Box(
@@ -661,6 +721,46 @@ fun HomeScreen(
                                 MuseTrackCard(
                                     track = track,
                                     onClick = { onPlayTrack(track, data.discoverWeekly) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Enriched backend recommendation shelves (titleFa, reasonCode, taste_breaker)
+            val extraSections = data.sections.filter { sec ->
+                sec.items.isNotEmpty() &&
+                    !sec.id.equals("recently_played", ignoreCase = true) &&
+                    !sec.id.equals("for_you", ignoreCase = true) &&
+                    !sec.id.equals("trending", ignoreCase = true) &&
+                    !sec.id.startsWith("because_of_", ignoreCase = true) &&
+                    !sec.tasteBreaker
+            }
+            if (extraSections.isNotEmpty()) {
+                items(extraSections, key = { "sec_${it.id}" }) { section ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            MuseSectionHeader(title = defaultSectionTitleFa(section))
+                            if (!section.subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = section.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(section.items, key = { "sec_${section.id}_${it.id}" }) { track ->
+                                MuseTrackCard(
+                                    track = track,
+                                    onClick = { onPlayTrack(track, section.items) },
                                 )
                             }
                         }
@@ -935,23 +1035,29 @@ fun HomeScreen(
                             }
                             Row(
                                 modifier = Modifier
+                                    .heightIn(min = 48.dp)
                                     .clip(CircleShape)
                                     .background(colorScheme.surfaceContainerHigh)
                                     .border(1.dp, colorScheme.outlineVariant, CircleShape)
-                                    .clickable { randomReloadKey++ }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    .clickable {
+                                        randomReloadKey++
+                                        if (feed?.tasteBreakerTracks?.isNotEmpty() == true) {
+                                            reloadKey++
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "تغییر پیشنهادها",
                                     tint = colorScheme.primary,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Text(
                                     text = "تغییر",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = colorScheme.onSurface,
                                 )
                             }

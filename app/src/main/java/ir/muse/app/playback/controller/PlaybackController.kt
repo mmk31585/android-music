@@ -194,6 +194,7 @@ class PlaybackController(
                 }
                 stopPositionTicker()
                 saveLastPlayback(_state.value.currentTrack?.id, controller?.currentPosition ?: _state.value.positionMs)
+                musicRepository.refreshOfflineTracks()
             }
         }
 
@@ -201,6 +202,7 @@ class PlaybackController(
             val buffering = playbackState == Player.STATE_BUFFERING
             if (playbackState == Player.STATE_ENDED) {
                 flushQualifiedPlay(completed = true)
+                musicRepository.refreshOfflineTracks()
             }
             _state.update {
                 it.copy(
@@ -223,6 +225,10 @@ class PlaybackController(
             accumulatedListenMs = 0L
             activeListenStartMs = if (c.isPlaying) android.os.SystemClock.elapsedRealtime() else 0L
             saveLastPlayback(track?.id, pos)
+            if (track != null) {
+                musicRepository.recordOfflineCandidate(track)
+            }
+            musicRepository.refreshOfflineTracks()
             _state.update {
                 it.copy(
                     currentTrack = track,
@@ -423,6 +429,7 @@ class PlaybackController(
             val safeStartMs = startPositionMs.coerceAtLeast(0L)
             trackCache[resolvedTrack.id] = resolvedTrack
             saveLastPlayback(resolvedTrack.id, safeStartMs)
+            musicRepository.recordOfflineCandidate(resolvedTrack)
 
             val updatedQueue = effectiveQueue.map { if (it.id == resolvedTrack.id) resolvedTrack else it }
             val startIndex = updatedQueue.indexOfFirst { it.id == resolvedTrack.id }.coerceAtLeast(0)

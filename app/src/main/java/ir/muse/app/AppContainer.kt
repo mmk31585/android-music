@@ -18,6 +18,7 @@ import ir.muse.app.data.auth.AuthRepository
 import ir.muse.app.data.music.MusicApi
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.data.music.NotificationApi
+import ir.muse.app.data.music.OfflineTrackStore
 import ir.muse.app.data.onboarding.OnboardingApi
 import ir.muse.app.feature.party.PartyApi
 import ir.muse.app.playback.controller.PlaybackController
@@ -63,6 +64,22 @@ class AppContainer(context: Context) {
             val keys = audioCache.keys.toList()
             keys.forEach { key -> audioCache.removeResource(key) }
         }
+        offlineTrackStore.clear()
+    }
+
+    val offlineTrackStore: OfflineTrackStore by lazy {
+        val prefs = appContext.getSharedPreferences(OfflineTrackStore.PREFS_NAME, Context.MODE_PRIVATE)
+        OfflineTrackStore(
+            prefs = prefs,
+            json = json,
+            cachedBytesProvider = { trackId ->
+                runCatching {
+                    audioCache.getCachedSpans(trackId)
+                        .filter { it.isCached }
+                        .sumOf { it.length }
+                }.getOrDefault(0L)
+            },
+        )
     }
 
     // 20 MB HTTP disk cache for GET catalog / lyrics / playlist metadata
@@ -175,6 +192,7 @@ class AppContainer(context: Context) {
     val musicRepository = MusicRepository(
         api = musicApi,
         apiBaseUrl = BuildConfig.API_BASE_URL,
+        offlineTrackStore = offlineTrackStore,
     )
 
     val playbackController = PlaybackController(

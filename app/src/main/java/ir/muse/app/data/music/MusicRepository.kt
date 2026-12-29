@@ -3,6 +3,7 @@ package ir.muse.app.data.music
 import ir.muse.app.domain.model.Album
 import ir.muse.app.domain.model.Artist
 import ir.muse.app.domain.model.HomeFeed
+import ir.muse.app.domain.model.HomeFeedSection
 import ir.muse.app.domain.model.Lyrics
 import ir.muse.app.domain.model.LyricsLine
 import ir.muse.app.domain.model.Playlist
@@ -14,6 +15,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 
 data class NewReleasesPage(
@@ -25,14 +27,31 @@ data class NewReleasesPage(
 class MusicRepository(
     private val api: MusicApi,
     private val apiBaseUrl: String,
+    private val offlineTrackStore: OfflineTrackStore? = null,
 ) {
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
     private val trackMetaCache = ConcurrentHashMap<String, Track>()
     private val pendingLikeTrackIds = ConcurrentHashMap.newKeySet<String>()
     private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
     val likedTrackIds: StateFlow<Set<String>> = _likedTrackIds.asStateFlow()
+    private val emptyOfflineTracks = MutableStateFlow<List<Track>>(emptyList())
+    val offlineTracks: StateFlow<List<Track>>
+        get() = offlineTrackStore?.offlineTracks ?: emptyOfflineTracks
     @Volatile private var cachedHomeFeed: HomeFeed? = null
     @Volatile private var cachedSeedCursor: Int = 0
+
+    fun recordOfflineCandidate(track: Track) {
+        offlineTrackStore?.recordPlayed(track)
+    }
+
+    fun refreshOfflineTracks() {
+        offlineTrackStore?.refresh()
+    }
+
+    fun getOfflineTracks(): List<Track> = offlineTrackStore?.getPlayableTracks().orEmpty()
+
+    fun isTrackCachedOffline(trackId: String): Boolean =
+        offlineTrackStore?.isTrackCached(trackId) == true
 
     /** Optional hook wired by DeviceSyncManager to broadcast like updates to sibling devices over WS. */
     @Volatile var onLikeChanged: ((trackId: String, liked: Boolean) -> Unit)? = null
@@ -136,6 +155,26 @@ class MusicRepository(
         tracks = tracks.map { it.toDomain() },
     )
 
+    private fun HomeFeedSectionDto.toDomain(): HomeFeedSection {
+        val resolvedTitleFa = (titleFaSnake ?: titleFa)?.takeIf { it.isNotBlank() }
+        val resolvedSubtitle = (subtitleFaSnake ?: subtitleFa ?: subtitle)?.takeIf { it.isNotBlank() }
+        val resolvedReason = (reasonCodeSnake ?: reasonCode)?.takeIf { it.isNotBlank() }
+        val isTasteBreaker = tasteBreaker ||
+            id.contains("taste_breaker", ignoreCase = true) ||
+            resolvedReason?.contains("taste_breaker", ignoreCase = true) == true
+        return HomeFeedSection(
+            id = id,
+            title = title,
+            titleFa = resolvedTitleFa,
+            subtitle = resolvedSubtitle,
+            type = type,
+            reasonCode = resolvedReason,
+            tasteBreaker = isTasteBreaker,
+            items = items.map { it.toDomain() }.distinctBy { it.id },
+            seedTrack = seedTrack?.toDomain(),
+        )
+    }
+
     private fun normalizeUrl(url: String): String {
         if (url.startsWith("http://") || url.startsWith("https://")) return url
         val origin = apiBaseUrl.substringBefore("/api/").trimEnd('/')
@@ -146,91 +185,207 @@ class MusicRepository(
         if (!forceRefresh) {
             cachedHomeFeed?.let { return@runCatching it }
         }
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val refreshSeed = cachedSeedCursor++
+        val rng = kotlin.random.Random(System.currentTimeMillis() + refreshSeed * 7919L)
+
         coroutineScope {
-            val featured = async {
+            val featuredDef = async {
                 runCatching {
                     api.getFeatured(limit = 10).data?.items.orEmpty()
                         .mapNotNull { it.card?.toDomain() }
                         .distinctBy { it.id }
-                }.getOrDefault(emptyList())
+                }
             }
-            val newReleases = async {
+            val newReleasesDef = async {
                 runCatching {
                     api.getNewReleases(limit = 30).data?.items.orEmpty()
                         .map { it.toDomain() }
                         .distinctBy { it.id }
-                }.getOrDefault(emptyList())
+                }
             }
-            val popular = async {
+            val popularDef = async {
                 runCatching {
                     api.getPopular(limit = 20).data.orEmpty()
                         .map { it.toDomain() }
                         .distinctBy { it.id }
-                }.getOrDefault(emptyList())
+                }
             }
-            val recent = if (!isGuest) {
-                async<List<Track>> {
-                    runCatching { api.getRecentlyPlayed().data?.items.orEmpty().map { it.toDomain() } }
-                        .getOrDefault(emptyList())
+            val recentDef = if (!isGuest) {
+                async {
+                    runCatching { api.getRecentlyPlayed(limit = 30).data?.items.orEmpty().map { it.toDomain() } }
                 }
             } else {
                 null
             }
-            val forYou = if (!isGuest) {
-                async<List<Track>> {
-                    runCatching { api.getForYou().data?.items.orEmpty().map { it.toDomain() } }
-                        .getOrDefault(emptyList())
+            val forYouDef = if (!isGuest) {
+                async {
+                    runCatching {
+                        api.getForYou(limit = 15, hour = hour, refresh = refreshSeed)
+                            .data?.items.orEmpty()
+                            .map { it.toDomain() }
+                            .distinctBy { it.id }
+                    }
                 }
             } else {
                 null
             }
-            val discover = if (!isGuest) {
-                async<List<Track>> {
-                    runCatching { api.getDiscoverWeekly().data?.tracks.orEmpty().map { it.toDomain() } }
-                        .getOrDefault(emptyList())
+            val homeSectionsDef = if (!isGuest) {
+                async {
+                    runCatching {
+                        api.getHomeFeedSections(hour = hour, refresh = refreshSeed)
+                            .data?.sections.orEmpty()
+                            .map { it.toDomain() }
+                            .filter { it.items.isNotEmpty() }
+                    }
                 }
             } else {
                 null
             }
-            val recentItems = recent?.await().orEmpty()
-            val popularItems = popular.await()
-            val forYouRaw = forYou?.await().orEmpty()
-            val discoverRaw = discover?.await().orEmpty()
-            val featuredRaw = featured.await()
+            val discoverDef = if (!isGuest) {
+                async {
+                    runCatching {
+                        api.getDiscoverWeekly().data?.tracks.orEmpty()
+                            .map { it.toDomain() }
+                            .distinctBy { it.id }
+                    }
+                }
+            } else {
+                null
+            }
 
-            // Rotate the seed across distinct recent listens and popular tracks so
-            // "Because you listened to..." never stays stuck on a single track.
-            val rng = kotlin.random.Random(System.currentTimeMillis() + cachedSeedCursor)
-            cachedSeedCursor++
-            val seedCandidates = buildList {
-                addAll(recentItems.distinctBy { it.id }.take(10))
-                addAll(forYouRaw.distinctBy { it.id }.take(5))
-                addAll(popularItems.distinctBy { it.id }.take(8))
-            }.distinctBy { it.id }.shuffled(rng)
+            val featuredRes = featuredDef.await()
+            val newReleasesRes = newReleasesDef.await()
+            val popularRes = popularDef.await()
+            val recentRes = recentDef?.await()
+            val forYouRes = forYouDef?.await()
+            val homeSectionsRes = homeSectionsDef?.await()
+            val discoverRes = discoverDef?.await()
 
+            val anyPrimarySuccess = featuredRes.isSuccess ||
+                newReleasesRes.isSuccess ||
+                popularRes.isSuccess ||
+                (recentRes?.isSuccess == true) ||
+                (forYouRes?.isSuccess == true) ||
+                (homeSectionsRes?.isSuccess == true)
+
+            if (!anyPrimarySuccess) {
+                offlineTrackStore?.refresh()
+                val stale = cachedHomeFeed
+                if (stale != null) {
+                    return@coroutineScope stale.copy(fromCacheOrOffline = true)
+                }
+                val cause = featuredRes.exceptionOrNull()
+                    ?: newReleasesRes.exceptionOrNull()
+                    ?: popularRes.exceptionOrNull()
+                    ?: Exception("خطا در اتصال به سرور")
+                throw cause
+            }
+
+            val featuredRaw = featuredRes.getOrDefault(emptyList())
+            val newReleasesItems = newReleasesRes.getOrDefault(emptyList())
+            val popularItems = popularRes.getOrDefault(emptyList())
+            val recentRaw = recentRes?.getOrDefault(emptyList()).orEmpty()
+            val recentItems = recentRaw.distinctBy { it.id }
+            val backendSections = homeSectionsRes?.getOrDefault(emptyList()).orEmpty()
+            val discoverRaw = discoverRes?.getOrDefault(emptyList()).orEmpty()
+
+            // Merge /recommendations/for-you with any for_you section from /recommendations/home
+            val forYouFromSections = backendSections
+                .firstOrNull { it.id.equals("for_you", ignoreCase = true) }
+                ?.items
+                .orEmpty()
+            val forYouRaw = forYouRes?.getOrDefault(emptyList()).orEmpty()
+                .ifEmpty { forYouFromSections }
+
+            // Compute repeat play counts from raw recently played list before deduplication
+            val playCounts = HashMap<String, Int>()
+            recentRaw.forEach { t ->
+                playCounts[t.id] = (playCounts[t.id] ?: 0) + 1
+            }
+            val likedIds = _likedTrackIds.value
+
+            fun hasStrongAffinity(trackId: String, reasonCode: String? = null): Boolean {
+                if (likedIds.contains(trackId)) return true
+                if ((playCounts[trackId] ?: 0) >= 2) return true
+                if (reasonCode.equals("liked_seed", ignoreCase = true) ||
+                    reasonCode.equals("repeat_seed", ignoreCase = true)
+                ) {
+                    return true
+                }
+                return false
+            }
+
+            // Collect taste-breaker tracks exposed by enriched backend sections
+            val tasteBreakerFromSections = backendSections
+                .filter { it.tasteBreaker }
+                .flatMap { it.items }
+                .distinctBy { it.id }
+                .shuffled(rng)
+
+            // Rotate enriched backend sections cleanly on pull-to-refresh
+            val filteredSections = backendSections.filter { sec ->
+                if (sec.id.startsWith("because_of_", ignoreCase = true)) {
+                    val seedId = sec.seedTrack?.id
+                    seedId != null && hasStrongAffinity(seedId, sec.reasonCode)
+                } else {
+                    true
+                }
+            }
+            val rotatedSections = if (filteredSections.size > 2 && refreshSeed > 0) {
+                val shift = refreshSeed % filteredSections.size
+                val rotated = filteredSections.drop(shift) + filteredSections.take(shift)
+                // Always keep recently_played / for_you anchored near the top
+                val anchored = rotated.filter { it.id == "recently_played" || it.id == "for_you" }
+                val movable = rotated.filterNot { it.id == "recently_played" || it.id == "for_you" }
+                anchored + movable
+            } else {
+                filteredSections
+            }
+
+            // Require repeat or liked affinity before pinning "چون به ... گوش دادید"
+            val backendBecauseSection = rotatedSections.firstOrNull {
+                it.id.startsWith("because_of_", ignoreCase = true) && it.seedTrack != null
+            }
             var chosenSeed: Track? = null
             var similarItems: List<Track> = emptyList()
-            for (candidate in seedCandidates.take(3)) {
-                val found = runCatching {
-                    api.getSimilarTracks(candidate.id).data?.items.orEmpty()
-                        .filter { it.id != candidate.id }
-                        .map { it.toDomain() }
-                        .distinctBy { it.id }
-                }.getOrDefault(emptyList())
-                if (found.isNotEmpty()) {
-                    chosenSeed = candidate
-                    similarItems = found.shuffled(rng)
-                    break
+            if (backendBecauseSection != null && backendBecauseSection.items.isNotEmpty()) {
+                chosenSeed = backendBecauseSection.seedTrack
+                similarItems = backendBecauseSection.items.shuffled(rng)
+            } else if (!isGuest) {
+                val affinityCandidates = buildList {
+                    addAll(recentItems.filter { likedIds.contains(it.id) })
+                    addAll(forYouRaw.filter { likedIds.contains(it.id) })
+                    addAll(recentItems.filter { (playCounts[it.id] ?: 0) >= 2 })
+                }.distinctBy { it.id }.shuffled(rng)
+
+                for (candidate in affinityCandidates.take(3)) {
+                    val found = runCatching {
+                        api.getSimilarTracks(candidate.id).data?.items.orEmpty()
+                            .filter { it.id != candidate.id }
+                            .map { it.toDomain() }
+                            .distinctBy { it.id }
+                    }.getOrDefault(emptyList())
+                    if (found.isNotEmpty()) {
+                        chosenSeed = candidate
+                        similarItems = found.shuffled(rng)
+                        break
+                    }
                 }
             }
 
-            // Shuffle recommendation shelves on each fetch/refresh while preserving variety
-            val forYouShuffled = if (forYouRaw.size > 2) {
+            // Rotate recommendation shelves cleanly on each fetch/refresh
+            val forYouRotated = if (forYouRaw.size > 2 && refreshSeed > 0) {
+                val shift = refreshSeed % forYouRaw.size
+                (forYouRaw.drop(shift) + forYouRaw.take(shift)).let { list ->
+                    list.take(2) + list.drop(2).shuffled(rng)
+                }
+            } else if (forYouRaw.size > 2) {
                 forYouRaw.take(2) + forYouRaw.drop(2).shuffled(rng)
             } else {
                 forYouRaw
             }
-            val forYouIds = forYouShuffled.map { it.id }.toSet()
+            val forYouIds = forYouRotated.map { it.id }.toSet()
             val diversifiedSimilar = similarItems
                 .filter { it.id !in forYouIds }
                 .ifEmpty { similarItems }
@@ -238,13 +393,16 @@ class MusicRepository(
 
             HomeFeed(
                 featured = featuredRaw.shuffled(rng),
-                newReleases = newReleases.await(),
+                newReleases = newReleasesItems,
                 popular = popularItems,
                 recentlyPlayed = recentItems,
-                forYou = forYouShuffled,
+                forYou = forYouRotated,
                 discoverWeekly = discoverRaw.shuffled(rng),
                 becauseYouListened = diversifiedSimilar,
                 becauseSeedTitle = if (diversifiedSimilar.isNotEmpty()) chosenSeed?.title else null,
+                sections = rotatedSections,
+                tasteBreakerTracks = tasteBreakerFromSections,
+                fromCacheOrOffline = false,
             ).also { cachedHomeFeed = it }
         }
     }

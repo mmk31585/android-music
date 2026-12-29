@@ -161,4 +161,114 @@ class MusicRepositoryTest {
         assertEquals("a1", track.artistId)
         assertEquals("Artist A, Artist B feat. Artist C", track.artistName)
     }
+
+    @Test
+    fun `getHomeFeed passes hour and refresh seed and consumes enriched sections`() = runTest {
+        val api = mockk<MusicApi>()
+        coEvery { api.getFeatured(limit = 10) } returns ApiEnvelope(success = true, data = FeaturedListDto())
+        coEvery { api.getNewReleases(limit = 30) } returns ApiEnvelope(success = true, data = NewReleasesPageDto())
+        coEvery { api.getPopular(limit = 20) } returns ApiEnvelope(success = true, data = emptyList())
+        coEvery { api.getRecentlyPlayed(limit = 30) } returns ApiEnvelope(
+            success = true,
+            data = PagedTracksDto(items = listOf(TrackDto(id = "r1", title = "Single Listen"))),
+        )
+        coEvery { api.getForYou(limit = 15, hour = any(), refresh = any()) } returns ApiEnvelope(
+            success = true,
+            data = PagedTracksDto(items = listOf(TrackDto(id = "f1", title = "For You 1"))),
+        )
+        coEvery { api.getDiscoverWeekly() } returns ApiEnvelope(success = true, data = DiscoverWeeklyDto())
+        coEvery { api.getHomeFeedSections(hour = any(), refresh = any()) } returns ApiEnvelope(
+            success = true,
+            data = HomeFeedResponseDto(
+                sections = listOf(
+                    HomeFeedSectionDto(
+                        id = "because_of_r1",
+                        title = "Because you listened to Single Listen",
+                        seedTrack = TrackDto(id = "r1", title = "Single Listen"),
+                        items = listOf(TrackDto(id = "s1", title = "Similar 1")),
+                    ),
+                    HomeFeedSectionDto(
+                        id = "taste_breaker",
+                        title = "Out of your comfort zone",
+                        titleFaSnake = "کشف تازه خارج از سلیقه",
+                        reasonCodeSnake = "taste_breaker_evening",
+                        tasteBreaker = true,
+                        items = listOf(TrackDto(id = "tb1", title = "Breaker Track")),
+                    ),
+                ),
+            ),
+        )
+        val repo = MusicRepository(api = api, apiBaseUrl = "https://example.com/api/v1/")
+
+        val feed = repo.getHomeFeed(isGuest = false, forceRefresh = true).getOrThrow()
+
+        // Single non-liked listen should NOT pin "because you listened"
+        assertTrue(feed.becauseYouListened.isEmpty())
+        assertEquals(null, feed.becauseSeedTitle)
+        assertEquals(listOf("tb1"), feed.tasteBreakerTracks.map { it.id })
+        assertEquals("کشف تازه خارج از سلیقه", feed.sections.first().displayTitle)
+        coVerify(exactly = 1) { api.getForYou(limit = 15, hour = any(), refresh = 0) }
+        coVerify(exactly = 1) { api.getHomeFeedSections(hour = any(), refresh = 0) }
+    }
+
+    @Test
+    fun `getHomeFeed pins becauseYouListened when seed has repeat listen affinity`() = runTest {
+        val api = mockk<MusicApi>()
+        coEvery { api.getFeatured(limit = 10) } returns ApiEnvelope(success = true, data = FeaturedListDto())
+        coEvery { api.getNewReleases(limit = 30) } returns ApiEnvelope(success = true, data = NewReleasesPageDto())
+        coEvery { api.getPopular(limit = 20) } returns ApiEnvelope(success = true, data = emptyList())
+        coEvery { api.getRecentlyPlayed(limit = 30) } returns ApiEnvelope(
+            success = true,
+            data = PagedTracksDto(
+                items = listOf(
+                    TrackDto(id = "r1", title = "Repeat Song"),
+                    TrackDto(id = "r1", title = "Repeat Song"),
+                ),
+            ),
+        )
+        coEvery { api.getForYou(limit = 15, hour = any(), refresh = any()) } returns ApiEnvelope(success = true, data = PagedTracksDto())
+        coEvery { api.getDiscoverWeekly() } returns ApiEnvelope(success = true, data = DiscoverWeeklyDto())
+        coEvery { api.getHomeFeedSections(hour = any(), refresh = any()) } returns ApiEnvelope(
+            success = true,
+            data = HomeFeedResponseDto(
+                sections = listOf(
+                    HomeFeedSectionDto(
+                        id = "because_of_r1",
+                        title = "Because you listened to Repeat Song",
+                        seedTrack = TrackDto(id = "r1", title = "Repeat Song"),
+                        items = listOf(TrackDto(id = "s1", title = "Similar 1")),
+                    ),
+                ),
+            ),
+        )
+        val repo = MusicRepository(api = api, apiBaseUrl = "https://example.com/api/v1/")
+
+        val feed = repo.getHomeFeed(isGuest = false, forceRefresh = true).getOrThrow()
+
+        assertEquals("Repeat Song", feed.becauseSeedTitle)
+        assertEquals(listOf("s1"), feed.becauseYouListened.map { it.id })
+    }
+
+    @Test
+    fun `getHomeFeed returns cached feed marked offline when network fails`() = runTest {
+        val api = mockk<MusicApi>()
+        coEvery { api.getFeatured(limit = 10) } returns ApiEnvelope(success = true, data = FeaturedListDto())
+        coEvery { api.getNewReleases(limit = 30) } returns ApiEnvelope(
+            success = true,
+            data = NewReleasesPageDto(items = listOf(TrackDto(id = "n1", title = "New 1"))),
+        )
+        coEvery { api.getPopular(limit = 20) } returns ApiEnvelope(success = true, data = emptyList())
+        val repo = MusicRepository(api = api, apiBaseUrl = "https://example.com/api/v1/")
+
+        val initial = repo.getHomeFeed(isGuest = true, forceRefresh = true).getOrThrow()
+        assertEquals(false, initial.fromCacheOrOffline)
+
+        coEvery { api.getFeatured(limit = 10) } throws RuntimeException("offline")
+        coEvery { api.getNewReleases(limit = 30) } throws RuntimeException("offline")
+        coEvery { api.getPopular(limit = 20) } throws RuntimeException("offline")
+
+        val fallback = repo.getHomeFeed(isGuest = true, forceRefresh = true).getOrThrow()
+        assertTrue(fallback.fromCacheOrOffline)
+        assertEquals(listOf("n1"), fallback.newReleases.map { it.id })
+    }
 }

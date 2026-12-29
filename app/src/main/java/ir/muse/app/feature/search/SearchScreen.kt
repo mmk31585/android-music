@@ -1,9 +1,9 @@
 package ir.muse.app.feature.search
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,17 +27,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Nightlight
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Piano
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -49,32 +54,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.muse.app.core.datastore.UserPreferencesStore
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
+import ir.muse.app.core.designsystem.MuseOfflineBanner
+import ir.muse.app.core.designsystem.MuseOfflineShelf
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackCard
 import ir.muse.app.core.designsystem.MuseTrackRow
+import ir.muse.app.core.designsystem.formatDuration
 import ir.muse.app.data.music.MusicRepository
-import ir.muse.app.domain.model.SearchResults
+import ir.muse.app.domain.model.Album
+import ir.muse.app.domain.model.Artist
+import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.Track
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private data class BrowseCategory(
     val title: String,
@@ -95,13 +104,20 @@ private val browseCategories = listOf(
     BrowseCategory("کلاسیک و جاز", "جاز", "jazz", Color(0xFF4338CA), Icons.Rounded.Album),
 )
 
-private enum class SearchTab(val label: String) {
-    ALL("همه"),
-    TRACKS("آهنگ‌ها"),
-    ARTISTS("هنرمندان"),
-    ALBUMS("آلبوم‌ها"),
-    PLAYLISTS("پلی‌لیست‌ها"),
+private enum class SearchContentState {
+    BROWSE,
+    LOADING,
+    ERROR,
+    EMPTY,
+    RESULTS,
 }
+
+private data class SearchSuggestion(
+    val label: String,
+    val type: String,
+    val id: String,
+    val track: Track? = null,
+)
 
 @Composable
 fun SearchScreen(
@@ -116,9 +132,26 @@ fun SearchScreen(
     onPlayNext: ((Track) -> Unit)? = null,
     onAddToQueue: ((Track) -> Unit)? = null,
     onStartRadio: ((Track) -> Unit)? = null,
+    isOnline: Boolean = true,
 ) {
-    val scope = rememberCoroutineScope()
+    val factory = remember(musicRepository, userPreferences) {
+        SearchViewModel.Factory(musicRepository, userPreferences)
+    }
+    val viewModel: SearchViewModel = viewModel(factory = factory)
+    val uiState by viewModel.uiState.collectAsState()
+    val offlineTracks by musicRepository.offlineTracks.collectAsState()
+    val recentSearches = if (userPreferences != null) {
+        userPreferences.recentSearches.collectAsState(initial = emptyList()).value
+    } else {
+        emptyList()
+    }
     var actionTrack by remember { mutableStateOf<Track?>(null) }
+    val colorScheme = MaterialTheme.colorScheme
+
+    LaunchedEffect(isOnline) {
+        viewModel.loadInitialSuggestions(isOnline)
+    }
+
     actionTrack?.let { t ->
         MuseTrackActionsSheet(
             track = t,
@@ -131,79 +164,16 @@ fun SearchScreen(
             onOpenAlbum = onOpenAlbum,
         )
     }
-    val recentSearches = if (userPreferences != null) {
-        userPreferences.recentSearches.collectAsState(initial = emptyList()).value
-    } else {
-        emptyList()
-    }
-    var query by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf(SearchResults()) }
-    var searching by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var activeTab by remember { mutableStateOf(SearchTab.ALL) }
-    var retryKey by remember { mutableIntStateOf(0) }
-    var suggestedTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var selectedGenreTitle by remember { mutableStateOf<String?>(null) }
-    var selectedGenreSlug by remember { mutableStateOf<String?>(null) }
-    var genreTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var loadingGenre by remember { mutableStateOf(false) }
 
-    LaunchedEffect(selectedGenreSlug) {
-        val slug = selectedGenreSlug ?: run {
-            genreTracks = emptyList()
-            loadingGenre = false
-            return@LaunchedEffect
-        }
-        loadingGenre = true
-        val res = musicRepository.getTracksByGenre(slug)
-        val tracks = res.getOrDefault(emptyList())
-        if (tracks.isNotEmpty()) {
-            genreTracks = tracks
-            loadingGenre = false
-        } else {
-            loadingGenre = false
-            val cat = browseCategories.firstOrNull { it.genreSlug == slug }
-            selectedGenreSlug = null
-            selectedGenreTitle = null
-            if (cat != null) query = cat.query
-        }
+    val trimmedQuery = uiState.query.trim()
+    val showOfflineBanner = !isOnline || uiState.offlineFallbackActive || uiState.error != null
+    val contentState = when {
+        trimmedQuery.length < 2 -> SearchContentState.BROWSE
+        uiState.error != null -> SearchContentState.ERROR
+        uiState.searching && uiState.totalCount == 0 -> SearchContentState.LOADING
+        !uiState.searching && uiState.totalCount == 0 -> SearchContentState.EMPTY
+        else -> SearchContentState.RESULTS
     }
-
-    LaunchedEffect(Unit) {
-        musicRepository.getHomeFeed().onSuccess { feed ->
-            suggestedTracks = buildList {
-                addAll(feed.forYou)
-                addAll(feed.becauseYouListened)
-                addAll(feed.discoverWeekly)
-                addAll(feed.popular)
-                addAll(feed.featured)
-                addAll(feed.newReleases)
-            }.distinctBy { it.id }.take(10)
-        }
-    }
-
-    LaunchedEffect(query, retryKey) {
-        val trimmed = query.trim()
-        if (trimmed.length < 2) {
-            results = SearchResults()
-            error = null
-            searching = false
-            return@LaunchedEffect
-        }
-        delay(300L)
-        searching = true
-        error = null
-        musicRepository.search(trimmed)
-            .onSuccess {
-                results = it
-                userPreferences?.addRecentSearch(trimmed)
-            }
-            .onFailure { error = it.message ?: "خطا در جستجو. لطفاً دوباره تلاش کنید." }
-        searching = false
-    }
-
-    val totalCount = results.tracks.size + results.artists.size + results.albums.size + results.playlists.size
-    val colorScheme = MaterialTheme.colorScheme
 
     Column(
         modifier = Modifier
@@ -219,15 +189,28 @@ fun SearchScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         )
         OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = uiState.query,
+            onValueChange = { viewModel.onQueryChange(it, isOnline) },
             placeholder = { Text("آهنگ، هنرمند، آلبوم یا پلی‌لیست...") },
             textStyle = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colorScheme.onSurfaceVariant) },
+            leadingIcon = {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant,
+                )
+            },
             trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "پاک کردن", tint = colorScheme.onSurfaceVariant)
+                if (uiState.query.isNotEmpty()) {
+                    IconButton(
+                        onClick = { viewModel.onQueryChange("", isOnline) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "پاک کردن",
+                            tint = colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             },
@@ -235,7 +218,7 @@ fun SearchScreen(
             shape = MaterialTheme.shapes.large,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = colorScheme.primary,
                 unfocusedBorderColor = colorScheme.outlineVariant,
@@ -246,14 +229,14 @@ fun SearchScreen(
             ),
         )
 
-        // Reserve fixed vertical height so loading bar never jumps layout
+        // Fixed-height progress bar slot so results never jump when search starts/finishes
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .height(3.dp),
         ) {
-            if (searching) {
+            if (uiState.searching) {
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxSize().clip(CircleShape),
                     color = colorScheme.primary,
@@ -262,396 +245,939 @@ fun SearchScreen(
             }
         }
 
-        if (query.trim().length >= 2 && totalCount > 0 && error == null) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(SearchTab.entries) { tab ->
-                    val count = when (tab) {
-                        SearchTab.ALL -> totalCount
-                        SearchTab.TRACKS -> results.tracks.size
-                        SearchTab.ARTISTS -> results.artists.size
-                        SearchTab.ALBUMS -> results.albums.size
-                        SearchTab.PLAYLISTS -> results.playlists.size
-                    }
-                    val selected = tab == activeTab
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { activeTab = tab }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (count > 0) {
+        // Fixed-height container that animates cleanly for the offline banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        ) {
+            if (showOfflineBanner) {
+                MuseOfflineBanner(
+                    onRetry = { viewModel.retrySearch(isOnline) },
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                )
+            }
+        }
+
+        // Stable tab strip slot so results do not jump on query changes
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
+        ) {
+            if (trimmedQuery.length >= 2 && uiState.totalCount > 0 && uiState.error == null) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(SearchTab.entries) { tab ->
+                        val count = when (tab) {
+                            SearchTab.ALL -> uiState.totalCount
+                            SearchTab.TRACKS -> uiState.results.tracks.size
+                            SearchTab.ARTISTS -> uiState.results.artists.size
+                            SearchTab.ALBUMS -> uiState.results.albums.size
+                            SearchTab.PLAYLISTS -> uiState.results.playlists.size
+                        }
+                        val selected = tab == uiState.activeTab
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
+                                )
+                                .clickable { viewModel.selectTab(tab) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Text(
-                                text = count.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) colorScheme.onPrimary.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
                             )
+                            if (count > 0) {
+                                Text(
+                                    text = count.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) {
+                                        colorScheme.onPrimary.copy(alpha = 0.85f)
+                                    } else {
+                                        colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        when {
-            query.trim().length < 2 -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 168.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                ) {
-                    if (recentSearches.isNotEmpty()) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text("جستجوهای اخیر", style = MaterialTheme.typography.titleMedium, color = colorScheme.onBackground, fontWeight = FontWeight.Bold)
-                                    TextButton(onClick = { scope.launch { userPreferences?.clearRecentSearches() } }) {
-                                        Text("پاک کردن", style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
-                                    }
-                                }
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    items(recentSearches, key = { "rec_$it" }) { item ->
-                                        Text(
-                                            text = item,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(colorScheme.surfaceContainerHigh)
-                                                .clickable { query = item }
-                                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 1. Discover horizontal carousel first (real music immediately visible)
-                    if (suggestedTracks.isNotEmpty()) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                MuseSectionHeader(title = "کشف تازه")
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    items(suggestedTracks.take(6), key = { "disc_${it.id}" }) { track ->
-                                        MuseTrackCard(
-                                            track = track,
-                                            onClick = { onPlayTrack(track, suggestedTracks) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        // 2. Popular picks list
-                        item { MuseSectionHeader(title = "پیشنهادهای پرطرفدار") }
-                        items(suggestedTracks, key = { "sug_tr_${it.id}" }) { track ->
-                            MuseTrackRow(
-                                track = track,
-                                isActive = track.id == currentTrackId,
-                                onMoreClick = { actionTrack = track },
-                                onClick = { onPlayTrack(track, suggestedTracks) },
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                            )
-                        }
-                    }
-
-                    // 3. Genre tracks panel (shown when a category below is selected)
-                    if (selectedGenreSlug != null) {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = selectedGenreTitle.orEmpty(),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colorScheme.onBackground,
-                                    fontWeight = FontWeight.Bold,
+        Crossfade(
+            targetState = contentState,
+            animationSpec = tween(durationMillis = 220),
+            label = "searchContent",
+            modifier = Modifier.weight(1f),
+        ) { state ->
+            when (state) {
+                SearchContentState.BROWSE -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 168.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        if (showOfflineBanner && offlineTracks.isNotEmpty()) {
+                            item(key = "search_offline_shelf") {
+                                MuseOfflineShelf(
+                                    tracks = offlineTracks,
+                                    onPlayTrack = onPlayTrack,
                                 )
-                                TextButton(
-                                    onClick = {
-                                        selectedGenreSlug = null
-                                        selectedGenreTitle = null
-                                    },
-                                ) {
-                                    Text("بستن", style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
-                                }
                             }
                         }
-                        if (loadingGenre) {
-                            item {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    repeat(3) {
-                                        MuseShimmerBox(Modifier.fillMaxWidth().height(58.dp), MaterialTheme.shapes.large)
+
+                        if (recentSearches.isNotEmpty()) {
+                            item(key = "recent_searches") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "جستجوهای اخیر",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colorScheme.onBackground,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        TextButton(
+                                            onClick = { viewModel.clearRecentSearches() },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Text(
+                                                "پاک کردن",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        items(recentSearches, key = { "rec_$it" }) { item ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colorScheme.surfaceContainerHigh)
+                                                    .clickable { viewModel.onQueryChange(item, isOnline) }
+                                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = item,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = colorScheme.onSurface,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        } else if (genreTracks.isNotEmpty()) {
-                            items(genreTracks, key = { "genre_${it.id}" }) { track ->
+                        }
+
+                        if (uiState.suggestedTracks.isNotEmpty()) {
+                            item(key = "discover_carousel") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    MuseSectionHeader(title = "کشف تازه")
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        items(uiState.suggestedTracks.take(6), key = { "disc_${it.id}" }) { track ->
+                                            MuseTrackCard(
+                                                track = track,
+                                                onClick = { onPlayTrack(track, uiState.suggestedTracks) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            item(key = "suggested_header") { MuseSectionHeader(title = "پیشنهادهای پرطرفدار") }
+                            items(uiState.suggestedTracks, key = { "sug_tr_${it.id}" }) { track ->
                                 MuseTrackRow(
                                     track = track,
                                     isActive = track.id == currentTrackId,
                                     onMoreClick = { actionTrack = track },
-                                    onClick = { onPlayTrack(track, genreTracks) },
+                                    onClick = { onPlayTrack(track, uiState.suggestedTracks) },
                                     modifier = Modifier.padding(horizontal = 10.dp),
                                 )
                             }
                         }
-                    }
 
-                    // 4. Mood & Genre category cards moved to bottom with refined dark-tinted styling
-                    item {
-                        MuseSectionHeader(title = "مرور بر اساس سبک و حال‌وهوا")
-                    }
-
-                    items(browseCategories.chunked(2), key = { row -> row.joinToString { it.title } }) { pair ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            pair.forEach { cat ->
-                                Box(
+                        if (uiState.selectedGenreSlug != null) {
+                            item(key = "genre_header") {
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(78.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(cat.bgColor.copy(alpha = 0.24f))
-                                        .border(1.dp, cat.bgColor.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
-                                        .clickable {
-                                            selectedGenreTitle = cat.title
-                                            selectedGenreSlug = cat.genreSlug
-                                        }
-                                        .padding(14.dp),
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = cat.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = Color.White,
+                                        text = uiState.selectedGenreTitle.orEmpty(),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colorScheme.onBackground,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.align(Alignment.TopStart),
                                     )
-                                    Icon(
-                                        imageVector = cat.icon,
-                                        contentDescription = null,
-                                        tint = Color.White.copy(alpha = 0.45f),
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .align(Alignment.BottomEnd),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            error != null -> {
-                MuseErrorState(message = error!!, onRetry = { retryKey++ })
-            }
-
-            searching && totalCount == 0 -> {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    repeat(4) {
-                        MuseShimmerBox(Modifier.fillMaxWidth().height(62.dp), MaterialTheme.shapes.large)
-                    }
-                }
-            }
-
-            !searching && totalCount == 0 -> {
-                MuseEmptyState(
-                    title = "نتیجه‌ای پیدا نشد",
-                    subtitle = "عبارت دیگری را امتحان کن",
-                )
-            }
-
-            else -> {
-                data class SearchSuggestion(
-                    val label: String,
-                    val type: String,
-                    val id: String,
-                    val track: Track? = null,
-                )
-                val suggestions = remember(results, query) {
-                    val q = query.trim().lowercase()
-                    val all = buildList {
-                        results.artists.forEach { add(SearchSuggestion(it.name, "artist", it.id)) }
-                        results.albums.forEach { add(SearchSuggestion(it.title, "album", it.id)) }
-                        results.tracks.forEach { add(SearchSuggestion(it.title, "track", it.id, it)) }
-                    }
-                    all
-                        .filter { it.label.isNotBlank() }
-                        .distinctBy { "${it.type}:${it.label.lowercase()}" }
-                        .sortedByDescending { it.label.lowercase().startsWith(q) }
-                        .take(8)
-                }
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 168.dp, top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    if (suggestions.isNotEmpty() && activeTab == SearchTab.ALL) {
-                        item {
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                items(suggestions, key = { "sug_${it.type}_${it.id}" }) { sug ->
-                                    val icon = when (sug.type) {
-                                        "artist" -> Icons.Rounded.Headphones
-                                        "album" -> Icons.Rounded.Album
-                                        else -> Icons.Rounded.MusicNote
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                            .clickable {
-                                                when (sug.type) {
-                                                    "artist" -> onOpenArtist(sug.id)
-                                                    "album" -> onOpenAlbum(sug.id)
-                                                    else -> sug.track?.let { onPlayTrack(it, results.tracks) } ?: run { query = sug.label }
-                                                }
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    TextButton(
+                                        onClick = { viewModel.clearGenre() },
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
                                         Text(
-                                            text = sug.label,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
+                                            "بستن",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                            if (uiState.loadingGenre) {
+                                item(key = "genre_loading") {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        repeat(3) {
+                                            MuseShimmerBox(
+                                                Modifier.fillMaxWidth().height(64.dp),
+                                                MaterialTheme.shapes.large,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (uiState.genreTracks.isNotEmpty()) {
+                                items(uiState.genreTracks, key = { "genre_${it.id}" }) { track ->
+                                    MuseTrackRow(
+                                        track = track,
+                                        isActive = track.id == currentTrackId,
+                                        onMoreClick = { actionTrack = track },
+                                        onClick = { onPlayTrack(track, uiState.genreTracks) },
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        item(key = "categories_header") {
+                            MuseSectionHeader(title = "مرور بر اساس سبک و حال‌وهوا")
+                        }
+
+                        items(browseCategories.chunked(2), key = { row -> row.joinToString { it.title } }) { pair ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                pair.forEach { cat ->
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(78.dp)
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(cat.bgColor.copy(alpha = 0.24f))
+                                            .border(1.dp, cat.bgColor.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                                            .clickable {
+                                                viewModel.selectGenre(cat.title, cat.genreSlug, cat.query, isOnline)
+                                            }
+                                            .padding(14.dp),
+                                    ) {
+                                        Text(
+                                            text = cat.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.align(Alignment.TopStart),
+                                        )
+                                        Icon(
+                                            imageVector = cat.icon,
+                                            contentDescription = null,
+                                            tint = Color.White.copy(alpha = 0.45f),
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .align(Alignment.BottomEnd),
                                         )
                                     }
                                 }
                             }
                         }
                     }
-                    if ((activeTab == SearchTab.ALL || activeTab == SearchTab.TRACKS) && results.tracks.isNotEmpty()) {
-                        item { MuseSectionHeader(title = "آهنگ‌ها") }
-                        items(results.tracks, key = { "tr_${it.id}" }) { track ->
-                            MuseTrackRow(
-                                track = track,
-                                isActive = track.id == currentTrackId,
-                                onMoreClick = { actionTrack = track },
-                                onClick = { onPlayTrack(track, results.tracks) },
-                                modifier = Modifier.padding(horizontal = 10.dp),
+                }
+
+                SearchContentState.LOADING -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        MuseShimmerBox(Modifier.fillMaxWidth().height(116.dp), RoundedCornerShape(20.dp))
+                        repeat(5) {
+                            MuseShimmerBox(Modifier.fillMaxWidth().height(68.dp), RoundedCornerShape(14.dp))
+                        }
+                    }
+                }
+
+                SearchContentState.ERROR -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 168.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        if (offlineTracks.isNotEmpty()) {
+                            item(key = "error_offline_shelf") {
+                                MuseOfflineShelf(
+                                    tracks = offlineTracks,
+                                    onPlayTrack = onPlayTrack,
+                                )
+                            }
+                        }
+                        item(key = "search_error") {
+                            MuseErrorState(
+                                message = uiState.error.orEmpty(),
+                                onRetry = { viewModel.retrySearch(isOnline) },
                             )
                         }
                     }
+                }
 
-                    if ((activeTab == SearchTab.ALL || activeTab == SearchTab.ARTISTS) && results.artists.isNotEmpty()) {
-                        item { MuseSectionHeader(title = "هنرمندان") }
-                        items(results.artists, key = { "ar_${it.id}" }) { artist ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenArtist(artist.id) }
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MuseArtworkImage(
-                                    url = artist.imageUrl,
-                                    contentDescription = artist.name,
-                                    modifier = Modifier.size(50.dp),
-                                    shape = CircleShape,
+                SearchContentState.EMPTY -> {
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 168.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        item(key = "search_empty") {
+                            MuseEmptyState(
+                                title = "نتیجه‌ای پیدا نشد",
+                                subtitle = if (showOfflineBanner) {
+                                    "در حالت آفلاین فقط آهنگ‌های ذخیره‌شده جستجو می‌شوند"
+                                } else {
+                                    "عبارت دیگری را امتحان کن"
+                                },
+                            )
+                        }
+                        if (showOfflineBanner && offlineTracks.isNotEmpty()) {
+                            item(key = "empty_offline_shelf") {
+                                MuseOfflineShelf(
+                                    tracks = offlineTracks,
+                                    onPlayTrack = onPlayTrack,
                                 )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(artist.name, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("هنرمند", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
-                                }
                             }
                         }
                     }
+                }
 
-                    if ((activeTab == SearchTab.ALL || activeTab == SearchTab.ALBUMS) && results.albums.isNotEmpty()) {
-                        item { MuseSectionHeader(title = "آلبوم‌ها") }
-                        items(results.albums, key = { "al_${it.id}" }) { album ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenAlbum(album.id) }
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MuseArtworkImage(
-                                    url = album.coverUrl,
-                                    contentDescription = album.title,
-                                    modifier = Modifier.size(50.dp),
-                                    shape = MaterialTheme.shapes.large,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(album.title, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(album.artistName.ifBlank { "آلبوم" }, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SearchContentState.RESULTS -> {
+                    val results = uiState.results
+                    val suggestions = remember(results, uiState.query) {
+                        val q = normalizePersianQuery(uiState.query)
+                        val all = buildList {
+                            results.artists.forEach { add(SearchSuggestion(it.name, "artist", it.id)) }
+                            results.albums.forEach { add(SearchSuggestion(it.title, "album", it.id)) }
+                            results.tracks.forEach { add(SearchSuggestion(it.title, "track", it.id, it)) }
+                        }
+                        all
+                            .filter { it.label.isNotBlank() }
+                            .distinctBy { "${it.type}:${normalizePersianQuery(it.label)}" }
+                            .sortedByDescending { normalizePersianQuery(it.label).startsWith(q) }
+                            .take(8)
+                    }
+
+                    LazyColumn(
+                        contentPadding = PaddingValues(bottom = 168.dp, top = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.animateContentSize(
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        ),
+                    ) {
+                        // Top Match highlight card ("بهترین نتیجه")
+                        val topMatch = uiState.topMatch
+                        if (topMatch != null && uiState.activeTab == SearchTab.ALL) {
+                            item(key = "top_match_card") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    MuseSectionHeader(title = "بهترین نتیجه")
+                                    TopMatchCard(
+                                        match = topMatch,
+                                        isLoadingArtist = when (topMatch) {
+                                            is TopMatch.ArtistMatch -> uiState.loadingTopArtistId == topMatch.artist.id
+                                            is TopMatch.TrackMatch -> false
+                                        },
+                                        onPlayTrack = { track -> onPlayTrack(track, results.tracks) },
+                                        onPlayArtist = { artist ->
+                                            viewModel.playArtistTopTracks(
+                                                artistId = artist.id,
+                                                onPlayTrack = onPlayTrack,
+                                                onFallbackOpenArtist = onOpenArtist,
+                                            )
+                                        },
+                                        onOpenArtist = onOpenArtist,
+                                        onAddToQueue = onAddToQueue,
+                                        onStartRadio = onStartRadio,
+                                        onMoreClick = { track -> actionTrack = track },
+                                    )
                                 }
                             }
                         }
-                    }
 
-                    if ((activeTab == SearchTab.ALL || activeTab == SearchTab.PLAYLISTS) && results.playlists.isNotEmpty()) {
-                        item { MuseSectionHeader(title = "پلی‌لیست‌ها") }
-                        items(results.playlists, key = { "pl_${it.id}" }) { pl ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenPlaylist(pl.id) }
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MuseArtworkImage(
-                                    url = pl.coverUrl,
-                                    contentDescription = pl.name,
-                                    modifier = Modifier.size(50.dp),
-                                    shape = MaterialTheme.shapes.large,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(pl.name, style = MaterialTheme.typography.titleMedium, color = colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${pl.trackCount} آهنگ", style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant)
+                        if (suggestions.isNotEmpty() && uiState.activeTab == SearchTab.ALL) {
+                            item(key = "quick_suggestions") {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(suggestions, key = { "sug_${it.type}_${it.id}" }) { sug ->
+                                        val icon = when (sug.type) {
+                                            "artist" -> Icons.Rounded.Headphones
+                                            "album" -> Icons.Rounded.Album
+                                            else -> Icons.Rounded.MusicNote
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clip(CircleShape)
+                                                .background(colorScheme.surfaceContainerHigh)
+                                                .clickable {
+                                                    when (sug.type) {
+                                                        "artist" -> onOpenArtist(sug.id)
+                                                        "album" -> onOpenAlbum(sug.id)
+                                                        else -> sug.track?.let { onPlayTrack(it, results.tracks) }
+                                                            ?: viewModel.onQueryChange(sug.label, isOnline)
+                                                    }
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = null,
+                                                tint = colorScheme.primary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Text(
+                                                text = sug.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                 }
+                            }
+                        }
+
+                        if ((uiState.activeTab == SearchTab.ALL || uiState.activeTab == SearchTab.TRACKS) && results.tracks.isNotEmpty()) {
+                            item(key = "header_tracks") { MuseSectionHeader(title = "آهنگ‌ها") }
+                            items(results.tracks, key = { "tr_${it.id}" }) { track ->
+                                SearchTrackRow(
+                                    track = track,
+                                    isActive = track.id == currentTrackId,
+                                    onPlay = { onPlayTrack(track, results.tracks) },
+                                    onAddToQueue = onAddToQueue?.let { cb -> { cb(track) } },
+                                    onMoreClick = { actionTrack = track },
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                )
+                            }
+                        }
+
+                        if ((uiState.activeTab == SearchTab.ALL || uiState.activeTab == SearchTab.ARTISTS) && results.artists.isNotEmpty()) {
+                            item(key = "header_artists") { MuseSectionHeader(title = "هنرمندان") }
+                            items(results.artists, key = { "ar_${it.id}" }) { artist ->
+                                SearchArtistRow(
+                                    artist = artist,
+                                    onClick = { onOpenArtist(artist.id) },
+                                )
+                            }
+                        }
+
+                        if ((uiState.activeTab == SearchTab.ALL || uiState.activeTab == SearchTab.ALBUMS) && results.albums.isNotEmpty()) {
+                            item(key = "header_albums") { MuseSectionHeader(title = "آلبوم‌ها") }
+                            items(results.albums, key = { "al_${it.id}" }) { album ->
+                                SearchAlbumRow(
+                                    album = album,
+                                    onClick = { onOpenAlbum(album.id) },
+                                )
+                            }
+                        }
+
+                        if ((uiState.activeTab == SearchTab.ALL || uiState.activeTab == SearchTab.PLAYLISTS) && results.playlists.isNotEmpty()) {
+                            item(key = "header_playlists") { MuseSectionHeader(title = "پلی‌لیست‌ها") }
+                            items(results.playlists, key = { "pl_${it.id}" }) { pl ->
+                                SearchPlaylistRow(
+                                    playlist = pl,
+                                    onClick = { onOpenPlaylist(pl.id) },
+                                )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TopMatchCard(
+    match: TopMatch,
+    isLoadingArtist: Boolean,
+    onPlayTrack: (Track) -> Unit,
+    onPlayArtist: (Artist) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onAddToQueue: ((Track) -> Unit)?,
+    onStartRadio: ((Track) -> Unit)?,
+    onMoreClick: (Track) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colorScheme.surfaceContainer)
+            .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+            .clickable {
+                when (match) {
+                    is TopMatch.ArtistMatch -> onOpenArtist(match.artist.id)
+                    is TopMatch.TrackMatch -> onPlayTrack(match.track)
+                }
+            }
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            when (match) {
+                is TopMatch.ArtistMatch -> {
+                    MuseArtworkImage(
+                        url = match.artist.imageUrl,
+                        contentDescription = match.artist.name,
+                        modifier = Modifier.size(64.dp),
+                        shape = CircleShape,
+                        iconSize = 28.dp,
+                        fallbackIcon = Icons.Rounded.Person,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = match.artist.name,
+                            style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content),
+                            color = colorScheme.onSurface,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val artistSub = if (match.artist.followersCount > 0) {
+                            "هنرمند · ${match.artist.followersCount} دنبال‌کننده"
+                        } else {
+                            "هنرمند"
+                        }
+                        Text(
+                            text = artistSub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                is TopMatch.TrackMatch -> {
+                    MuseArtworkImage(
+                        url = match.track.coverUrl,
+                        contentDescription = match.track.title,
+                        modifier = Modifier.size(64.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        iconSize = 28.dp,
+                        fallbackIcon = Icons.Rounded.MusicNote,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = match.track.title,
+                            style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Content),
+                            color = colorScheme.onSurface,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val durationText = if (match.track.durationSeconds > 0) {
+                            " · ${formatDuration(match.track.durationSeconds * 1000L)}"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "آهنگ · ${match.track.artistName}$durationText",
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            // 48dp Play FAB using MD3 primary (#2DD4BF)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(colorScheme.primary)
+                    .clickable {
+                        when (match) {
+                            is TopMatch.ArtistMatch -> onPlayArtist(match.artist)
+                            is TopMatch.TrackMatch -> onPlayTrack(match.track)
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isLoadingArtist) {
+                    CircularProgressIndicator(
+                        color = colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "پخش",
+                        tint = colorScheme.onPrimary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+            }
+        }
+
+        if (match is TopMatch.TrackMatch && (onAddToQueue != null || onStartRadio != null)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onAddToQueue != null) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.surfaceContainerHigh)
+                            .clickable { onAddToQueue(match.track) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = null,
+                            tint = colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "افزودن به صف",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurface,
+                        )
+                    }
+                }
+                if (onStartRadio != null) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.surfaceContainerHigh)
+                            .clickable { onStartRadio(match.track) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "شروع رادیو",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurface,
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = { onMoreClick(match.track) },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "گزینه‌های بیشتر",
+                        tint = colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchTrackRow(
+    track: Track,
+    isActive: Boolean,
+    onPlay: () -> Unit,
+    onAddToQueue: (() -> Unit)?,
+    onMoreClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (isActive) colorScheme.primaryContainer else Color.Transparent)
+            .clickable(onClick = onPlay)
+            .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+            MuseArtworkImage(
+                url = track.coverUrl,
+                contentDescription = track.title,
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(12.dp),
+                iconSize = 24.dp,
+                fallbackIcon = Icons.Rounded.MusicNote,
+            )
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.52f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = "در حال پخش",
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
+                color = if (isActive) colorScheme.primary else colorScheme.onSurface,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtitle = buildString {
+                if (track.artistName.isNotBlank()) append(track.artistName)
+                if (track.durationSeconds > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append(formatDuration(track.durationSeconds * 1000L))
+                }
+            }.ifBlank { "آهنگ" }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onAddToQueue != null) {
+            IconButton(
+                onClick = onAddToQueue,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = "افزودن به صف",
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        IconButton(
+            onClick = onMoreClick,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "گزینه‌های بیشتر",
+                tint = colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchArtistRow(
+    artist: Artist,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MuseArtworkImage(
+            url = artist.imageUrl,
+            contentDescription = artist.name,
+            modifier = Modifier.size(52.dp),
+            shape = CircleShape,
+            iconSize = 24.dp,
+            fallbackIcon = Icons.Rounded.Person,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
+                color = colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtitle = if (artist.followersCount > 0) {
+                "هنرمند · ${artist.followersCount} دنبال‌کننده"
+            } else {
+                "هنرمند"
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchAlbumRow(
+    album: Album,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MuseArtworkImage(
+            url = album.coverUrl,
+            contentDescription = album.title,
+            modifier = Modifier.size(52.dp),
+            shape = RoundedCornerShape(12.dp),
+            iconSize = 24.dp,
+            fallbackIcon = Icons.Rounded.Album,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = album.title,
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
+                color = colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtitle = buildString {
+                append("آلبوم")
+                if (album.artistName.isNotBlank()) {
+                    append(" · ")
+                    append(album.artistName)
+                }
+                album.releaseYear?.takeIf { it > 0 }?.let {
+                    append(" · ")
+                    append(it)
+                }
+            }
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchPlaylistRow(
+    playlist: Playlist,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MuseArtworkImage(
+            url = playlist.coverUrl,
+            contentDescription = playlist.name,
+            modifier = Modifier.size(52.dp),
+            shape = RoundedCornerShape(12.dp),
+            iconSize = 24.dp,
+            fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = playlist.name,
+                style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Content),
+                color = colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "پلی‌لیست · ${playlist.trackCount} آهنگ",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

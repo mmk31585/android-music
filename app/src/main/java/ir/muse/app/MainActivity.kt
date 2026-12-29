@@ -615,6 +615,7 @@ private fun MuseAppRoot(
                                             onStartRadio = { container.playbackController.startTrackRadio(it) },
                                             onOpenArtist = { pushDetail(DetailTarget.Artist(it)) },
                                             onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },
+                                            isOnline = isOnline,
                                         )
                                         MainTab.SEARCH -> SearchScreen(
                                             musicRepository = container.musicRepository,
@@ -628,6 +629,7 @@ private fun MuseAppRoot(
                                             onPlayNext = { container.playbackController.playNext(it) },
                                             onAddToQueue = { container.playbackController.addToQueue(it) },
                                             onStartRadio = { container.playbackController.startTrackRadio(it) },
+                                            isOnline = isOnline,
                                         )
                                         MainTab.LIBRARY -> LibraryScreen(
                                             musicRepository = container.musicRepository,

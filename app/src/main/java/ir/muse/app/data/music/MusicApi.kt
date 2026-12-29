@@ -156,6 +156,28 @@ data class DiscoverWeeklyDto(
 )
 
 @Serializable
+data class HomeFeedSectionDto(
+    val id: String = "",
+    val title: String = "",
+    @SerialName("title_fa") val titleFaSnake: String? = null,
+    val titleFa: String? = null,
+    val subtitle: String? = null,
+    @SerialName("subtitle_fa") val subtitleFaSnake: String? = null,
+    val subtitleFa: String? = null,
+    val type: String = "track",
+    @SerialName("reason_code") val reasonCodeSnake: String? = null,
+    val reasonCode: String? = null,
+    @SerialName("taste_breaker") val tasteBreaker: Boolean = false,
+    val items: List<TrackDto> = emptyList(),
+    @SerialName("seed_track") val seedTrack: TrackDto? = null,
+)
+
+@Serializable
+data class HomeFeedResponseDto(
+    val sections: List<HomeFeedSectionDto> = emptyList(),
+)
+
+@Serializable
 data class ReorderPlaylistTrackBody(
     @SerialName("track_id") val trackId: String,
     @SerialName("new_position") val newPosition: Int,
@@ -201,8 +223,18 @@ interface MusicApi {
     @GET("home/recently-played")
     suspend fun getRecentlyPlayed(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
 
+    @GET("recommendations/home")
+    suspend fun getHomeFeedSections(
+        @Query("hour") hour: Int? = null,
+        @Query("refresh") refresh: Int? = null,
+    ): ApiEnvelope<HomeFeedResponseDto>
+
     @GET("recommendations/for-you")
-    suspend fun getForYou(@Query("limit") limit: Int = 15): ApiEnvelope<PagedTracksDto>
+    suspend fun getForYou(
+        @Query("limit") limit: Int = 15,
+        @Query("hour") hour: Int? = null,
+        @Query("refresh") refresh: Int? = null,
+    ): ApiEnvelope<PagedTracksDto>
 
     @GET("recommendations/discover-weekly")
     suspend fun getDiscoverWeekly(@Query("limit") limit: Int = 15): ApiEnvelope<DiscoverWeeklyDto>
