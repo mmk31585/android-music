@@ -251,6 +251,7 @@ private fun MuseAppRoot(
     var activeTab by remember { mutableStateOf(MainTab.HOME) }
     var detailStack by remember { mutableStateOf<List<DetailTarget>>(emptyList()) }
     val activeDetail = detailStack.lastOrNull()
+    val pushDetail: (DetailTarget) -> Unit = { target -> detailStack = detailStack + target }
     var showPlayer by remember { mutableStateOf(false) }
     LaunchedEffect(deepLinkTrackId) {
         val targetId = deepLinkTrackId ?: return@LaunchedEffect
@@ -270,7 +271,6 @@ private fun MuseAppRoot(
     var showAuth by remember { mutableStateOf(false) }
     var isOnline by remember { mutableStateOf(container.isOnline()) }
     val appScope = rememberCoroutineScope()
-    val pushDetail: (DetailTarget) -> Unit = { target -> detailStack = detailStack + target }
     val popDetail: () -> Unit = { if (detailStack.isNotEmpty()) detailStack = detailStack.dropLast(1) }
 
     val context = LocalContext.current
