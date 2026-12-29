@@ -32,6 +32,7 @@ class MusicRepository(
     private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
     val likedTrackIds: StateFlow<Set<String>> = _likedTrackIds.asStateFlow()
     @Volatile private var cachedHomeFeed: HomeFeed? = null
+    @Volatile private var cachedSeedCursor: Int = 0
 
     /** Optional hook wired by DeviceSyncManager to broadcast like updates to sibling devices over WS. */
     @Volatile var onLikeChanged: ((trackId: String, liked: Boolean) -> Unit)? = null
@@ -193,26 +194,57 @@ class MusicRepository(
             }
             val recentItems = recent?.await().orEmpty()
             val popularItems = popular.await()
-            val seedTrack = recentItems.firstOrNull() ?: popularItems.firstOrNull()
-            val similarItems = if (seedTrack != null) {
-                runCatching {
-                    api.getSimilarTracks(seedTrack.id).data?.items.orEmpty()
-                        .filter { it.id != seedTrack.id }
+            val forYouRaw = forYou?.await().orEmpty()
+            val discoverRaw = discover?.await().orEmpty()
+            val featuredRaw = featured.await()
+
+            // Rotate the seed across distinct recent listens and popular tracks so
+            // "Because you listened to..." never stays stuck on a single track.
+            val rng = kotlin.random.Random(System.currentTimeMillis() + cachedSeedCursor)
+            cachedSeedCursor++
+            val seedCandidates = buildList {
+                addAll(recentItems.distinctBy { it.id }.take(10))
+                addAll(forYouRaw.distinctBy { it.id }.take(5))
+                addAll(popularItems.distinctBy { it.id }.take(8))
+            }.distinctBy { it.id }.shuffled(rng)
+
+            var chosenSeed: Track? = null
+            var similarItems: List<Track> = emptyList()
+            for (candidate in seedCandidates.take(3)) {
+                val found = runCatching {
+                    api.getSimilarTracks(candidate.id).data?.items.orEmpty()
+                        .filter { it.id != candidate.id }
                         .map { it.toDomain() }
                         .distinctBy { it.id }
                 }.getOrDefault(emptyList())
-            } else {
-                emptyList()
+                if (found.isNotEmpty()) {
+                    chosenSeed = candidate
+                    similarItems = found.shuffled(rng)
+                    break
+                }
             }
+
+            // Shuffle recommendation shelves on each fetch/refresh while preserving variety
+            val forYouShuffled = if (forYouRaw.size > 2) {
+                forYouRaw.take(2) + forYouRaw.drop(2).shuffled(rng)
+            } else {
+                forYouRaw
+            }
+            val forYouIds = forYouShuffled.map { it.id }.toSet()
+            val diversifiedSimilar = similarItems
+                .filter { it.id !in forYouIds }
+                .ifEmpty { similarItems }
+                .shuffled(rng)
+
             HomeFeed(
-                featured = featured.await(),
+                featured = featuredRaw.shuffled(rng),
                 newReleases = newReleases.await(),
                 popular = popularItems,
                 recentlyPlayed = recentItems,
-                forYou = forYou?.await().orEmpty(),
-                discoverWeekly = discover?.await().orEmpty(),
-                becauseYouListened = similarItems,
-                becauseSeedTitle = if (similarItems.isNotEmpty()) seedTrack?.title else null,
+                forYou = forYouShuffled,
+                discoverWeekly = discoverRaw.shuffled(rng),
+                becauseYouListened = diversifiedSimilar,
+                becauseSeedTitle = if (diversifiedSimilar.isNotEmpty()) chosenSeed?.title else null,
             ).also { cachedHomeFeed = it }
         }
     }
