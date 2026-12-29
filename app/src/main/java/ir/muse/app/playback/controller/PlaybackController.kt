@@ -586,6 +586,14 @@ class PlaybackController(
         _state.update { it.copy(positionMs = clamped) }
     }
 
+    fun setVolume(volume: Float) {
+        fadeJob?.cancel()
+        val clamped = volume.coerceIn(0f, 1f)
+        controller?.volume = clamped
+    }
+
+    fun getVolume(): Float = controller?.volume?.coerceIn(0f, 1f) ?: 1f
+
     fun skipNext() {
         val mc = controller ?: return
         val mode = _state.value.shuffleMode

@@ -1,6 +1,7 @@
 package ir.muse.app.playback.sync
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import android.util.Log
 import ir.muse.app.core.network.ApiEnvelope
@@ -8,12 +9,17 @@ import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.domain.model.PlaybackState
 import ir.muse.app.domain.model.RepeatMode
 import ir.muse.app.domain.model.ShuffleMode
+import ir.muse.app.domain.model.Track
 import ir.muse.app.playback.controller.PlaybackController
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,22 +27,24 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -48,6 +56,11 @@ import retrofit2.http.POST
 import retrofit2.http.Query
 import java.util.UUID
 
+/**
+ * Backend contract (`backend/internal/modules/realtime/dto.go`):
+ * `deviceType` is validated with `oneof=phone tablet web desktop tv speaker`.
+ * Sending `"android"` returns HTTP 422, so Android devices register as `"phone"` or `"tablet"`.
+ */
 @Serializable
 data class DeviceRegisterBody(
     val deviceId: String = "",
@@ -62,11 +75,26 @@ data class ConnectedDeviceDto(
     val deviceName: String? = null,
     val deviceType: String = "web",
     val online: Boolean = false,
+    val lastSeenAt: String? = null,
+    val revokedAt: String? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
 )
 
 @Serializable
 data class DevicesListDto(
     val devices: List<ConnectedDeviceDto> = emptyList(),
+    val total: Int = 0,
+)
+
+@Serializable
+data class RevokeDeviceBody(
+    val deviceId: String = "",
+)
+
+@Serializable
+data class RevokeAllDevicesDto(
+    val revoked: Int = 0,
 )
 
 @Serializable
@@ -76,6 +104,7 @@ data class RelayCommandDto(
     val sourceDeviceId: String? = null,
     val transferId: String? = null,
     val payload: JsonObject? = null,
+    val createdAt: Long = 0L,
 )
 
 @Serializable
@@ -84,15 +113,267 @@ data class TicketResponseDto(
     val expiresIn: Long = 0L,
 )
 
+@Serializable
+data class RemotePlaybackStateDto(
+    val activeDeviceId: String = "",
+    val trackId: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val coverUrl: String? = null,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val shuffle: Boolean = false,
+    val shuffleMode: String? = null,
+    val repeatMode: String? = null,
+    val volume: Float? = null,
+    val queueTrackIds: List<String> = emptyList(),
+    val updatedAt: Long = 0L,
+)
+
+enum class DeviceIconKind {
+    PHONE,
+    TABLET,
+    LAPTOP,
+    DESKTOP,
+    WEB,
+    TV,
+    SPEAKER,
+}
+
+data class ConnectedDeviceItem(
+    val id: String,
+    val deviceId: String,
+    val displayName: String,
+    val rawDeviceName: String?,
+    val deviceType: String,
+    val typeLabelFa: String,
+    val iconKind: DeviceIconKind,
+    val online: Boolean,
+    val isCurrent: Boolean,
+    val isActivePlayback: Boolean,
+    val lastSeenAt: String?,
+    val currentTrackSubtitle: String?,
+    val isPlayingRemote: Boolean,
+    val hasCustomAlias: Boolean,
+)
+
+fun resolveDeviceType(isTablet: Boolean): String = if (isTablet) "tablet" else "phone"
+
+fun resolveFriendlyDeviceName(
+    manufacturer: String?,
+    model: String?,
+    customName: String? = null,
+): String {
+    val custom = customName?.trim()?.takeIf { it.isNotEmpty() }
+    if (custom != null) return custom.take(100)
+    val mfg = manufacturer?.trim().orEmpty()
+    val mdl = model?.trim().orEmpty()
+    val combined = when {
+        mdl.isBlank() && mfg.isBlank() -> "Phone"
+        mdl.isBlank() -> mfg
+        mfg.isBlank() -> mdl
+        mdl.startsWith(mfg, ignoreCase = true) -> mdl
+        else -> "$mfg $mdl"
+    }
+    return "MUSE Android ($combined)".take(100)
+}
+
+fun normalizeRemoteCommand(raw: String): String {
+    val normalized = raw.trim().uppercase()
+    return when (normalized) {
+        "PREV" -> "PREVIOUS"
+        "VOLUME" -> "SET_VOLUME"
+        "TOGGLE_PLAY", "PLAY_PAUSE" -> "PLAY_PAUSE"
+        else -> normalized
+    }
+}
+
+fun mapDeviceIconKind(deviceType: String, deviceName: String?): DeviceIconKind {
+    val type = deviceType.trim().lowercase()
+    val name = deviceName.orEmpty().lowercase()
+    return when (type) {
+        "phone", "mobile", "android", "ios" -> DeviceIconKind.PHONE
+        "tablet", "ipad" -> DeviceIconKind.TABLET
+        "tv" -> DeviceIconKind.TV
+        "speaker" -> DeviceIconKind.SPEAKER
+        "desktop" -> if (name.contains("macbook") || name.contains("laptop") || name.contains("notebook")) {
+            DeviceIconKind.LAPTOP
+        } else {
+            DeviceIconKind.DESKTOP
+        }
+        "web" -> when {
+            name.contains("laptop") || name.contains("macbook") -> DeviceIconKind.LAPTOP
+            name.contains("android") || name.contains("iphone") || name.contains("موبایل") -> DeviceIconKind.PHONE
+            name.contains("ipad") || name.contains("تبلت") -> DeviceIconKind.TABLET
+            name.contains("desktop") || name.contains("دسکتاپ") -> DeviceIconKind.DESKTOP
+            else -> DeviceIconKind.WEB
+        }
+        else -> DeviceIconKind.WEB
+    }
+}
+
+fun deviceTypeLabelFa(deviceType: String, iconKind: DeviceIconKind = mapDeviceIconKind(deviceType, null)): String =
+    when (iconKind) {
+        DeviceIconKind.PHONE -> "موبایل"
+        DeviceIconKind.TABLET -> "تبلت"
+        DeviceIconKind.LAPTOP -> "لپ‌تاپ"
+        DeviceIconKind.DESKTOP -> "دسکتاپ"
+        DeviceIconKind.WEB -> "مرورگر وب"
+        DeviceIconKind.TV -> "تلویزیون"
+        DeviceIconKind.SPEAKER -> "اسپیکر"
+    }
+
+fun extractRemotePlaybackState(payload: JsonObject): RemotePlaybackStateDto? {
+    val trackId = payload["trackId"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+    val activeDeviceId = payload["activeDeviceId"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+    if (trackId.isEmpty() && activeDeviceId.isEmpty()) return null
+    val posMs = payload["positionMs"]?.jsonPrimitive?.longOrNull
+        ?: payload["positionSeconds"]?.jsonPrimitive?.longOrNull?.times(1000L)
+        ?: 0L
+    val queueIds = (payload["queueTrackIds"] as? JsonArray)
+        ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+        .orEmpty()
+    val volume = payload["volume"]?.jsonPrimitive?.floatOrNull?.coerceIn(0f, 1f)
+    return RemotePlaybackStateDto(
+        activeDeviceId = activeDeviceId,
+        trackId = trackId,
+        title = payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        artist = payload["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        coverUrl = payload["coverUrl"]?.jsonPrimitive?.contentOrNull,
+        isPlaying = payload["isPlaying"]?.jsonPrimitive?.booleanOrNull ?: false,
+        positionMs = posMs.coerceAtLeast(0L),
+        durationMs = payload["durationMs"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L,
+        shuffle = payload["shuffle"]?.jsonPrimitive?.booleanOrNull ?: false,
+        shuffleMode = payload["shuffleMode"]?.jsonPrimitive?.contentOrNull,
+        repeatMode = payload["repeatMode"]?.jsonPrimitive?.contentOrNull,
+        volume = volume,
+        queueTrackIds = queueIds,
+        updatedAt = payload["updatedAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+    )
+}
+
+private fun formatNowPlayingSubtitle(title: String, artist: String): String? {
+    val t = title.trim()
+    val a = artist.trim()
+    return when {
+        t.isNotEmpty() && a.isNotEmpty() -> "$t — $a"
+        t.isNotEmpty() -> t
+        a.isNotEmpty() -> a
+        else -> null
+    }
+}
+
+fun mapConnectedDevices(
+    rawList: List<ConnectedDeviceDto>,
+    localDeviceId: String,
+    sessionDeviceId: String?,
+    localDeviceName: String,
+    localDeviceType: String,
+    remoteState: RemotePlaybackStateDto?,
+    localState: PlaybackState?,
+    aliases: Map<String, String> = emptyMap(),
+): List<ConnectedDeviceItem> {
+    fun matchesLocal(id: String?): Boolean {
+        if (id.isNullOrBlank()) return false
+        return id == localDeviceId || (!sessionDeviceId.isNullOrBlank() && id == sessionDeviceId)
+    }
+
+    val activeRemoteId = remoteState?.activeDeviceId?.takeIf { it.isNotBlank() }
+    val remoteSubtitle = remoteState?.let { formatNowPlayingSubtitle(it.title, it.artist) }
+    val localSubtitle = localState?.currentTrack?.let { formatNowPlayingSubtitle(it.title, it.artistName) }
+
+    val mapped = rawList
+        .filter { it.revokedAt.isNullOrBlank() && it.deviceId.isNotBlank() }
+        .map { dto ->
+            val isCurrent = matchesLocal(dto.deviceId)
+            val alias = aliases[dto.deviceId]?.trim()?.takeIf { it.isNotEmpty() }
+            val fallbackName = dto.deviceName?.trim()?.takeIf { it.isNotEmpty() }
+            val iconKind = mapDeviceIconKind(dto.deviceType, fallbackName ?: alias)
+            val typeLabel = deviceTypeLabelFa(dto.deviceType, iconKind)
+            val displayName = when {
+                alias != null -> alias
+                fallbackName != null -> fallbackName
+                isCurrent -> localDeviceName
+                else -> typeLabel
+            }
+            val isActivePlayback = when {
+                isCurrent -> localState?.currentTrack != null && (localState.isPlaying || activeRemoteId == null || matchesLocal(activeRemoteId))
+                else -> activeRemoteId != null && activeRemoteId == dto.deviceId
+            }
+            val subtitle = when {
+                isCurrent && localSubtitle != null -> localSubtitle
+                !isCurrent && activeRemoteId == dto.deviceId && remoteSubtitle != null -> remoteSubtitle
+                else -> null
+            }
+            ConnectedDeviceItem(
+                id = dto.id.ifBlank { dto.deviceId },
+                deviceId = dto.deviceId,
+                displayName = displayName,
+                rawDeviceName = fallbackName,
+                deviceType = dto.deviceType.ifBlank { "web" },
+                typeLabelFa = typeLabel,
+                iconKind = iconKind,
+                online = if (isCurrent) true else dto.online,
+                isCurrent = isCurrent,
+                isActivePlayback = isActivePlayback,
+                lastSeenAt = dto.lastSeenAt,
+                currentTrackSubtitle = subtitle,
+                isPlayingRemote = if (isCurrent) localState?.isPlaying == true else (activeRemoteId == dto.deviceId && remoteState?.isPlaying == true),
+                hasCustomAlias = alias != null,
+            )
+        }
+        .toMutableList()
+
+    if (mapped.none { it.isCurrent } && localDeviceId.isNotBlank()) {
+        val iconKind = mapDeviceIconKind(localDeviceType, localDeviceName)
+        mapped.add(
+            0,
+            ConnectedDeviceItem(
+                id = localDeviceId,
+                deviceId = localDeviceId,
+                displayName = aliases[localDeviceId]?.takeIf { it.isNotBlank() } ?: localDeviceName,
+                rawDeviceName = localDeviceName,
+                deviceType = localDeviceType,
+                typeLabelFa = deviceTypeLabelFa(localDeviceType, iconKind),
+                iconKind = iconKind,
+                online = true,
+                isCurrent = true,
+                isActivePlayback = localState?.currentTrack != null && (localState.isPlaying || activeRemoteId == null || matchesLocal(activeRemoteId)),
+                lastSeenAt = null,
+                currentTrackSubtitle = localSubtitle,
+                isPlayingRemote = localState?.isPlaying == true,
+                hasCustomAlias = !aliases[localDeviceId].isNullOrBlank(),
+            ),
+        )
+    }
+
+    return mapped.sortedWith(
+        compareByDescending<ConnectedDeviceItem> { it.isCurrent }
+            .thenByDescending { it.isActivePlayback }
+            .thenByDescending { it.online }
+            .thenBy { it.displayName.lowercase() },
+    )
+}
+
 interface DeviceRealtimeApi {
     @POST("devices")
-    suspend fun registerDevice(@Body body: DeviceRegisterBody): ApiEnvelope<JsonObject>
+    suspend fun registerDevice(@Body body: DeviceRegisterBody): ApiEnvelope<ConnectedDeviceDto>
 
     @GET("devices")
     suspend fun listDevices(): ApiEnvelope<DevicesListDto>
 
+    @POST("devices/revoke")
+    suspend fun revokeDevice(@Body body: RevokeDeviceBody): ApiEnvelope<JsonObject>
+
+    @POST("devices/revoke-all")
+    suspend fun revokeAllDevices(): ApiEnvelope<RevokeAllDevicesDto>
+
     @POST("devices/state")
     suspend fun postPlaybackState(@Body body: JsonObject): ApiEnvelope<JsonObject>
+
+    @GET("devices/state")
+    suspend fun getPlaybackState(): ApiEnvelope<RemotePlaybackStateDto>
 
     @POST("devices/commands")
     suspend fun sendCommand(@Body body: JsonObject): ApiEnvelope<JsonObject>
@@ -107,7 +388,8 @@ interface DeviceRealtimeApi {
 /**
  * Cross-device Connect & Transfer manager for Android.
  * Mirrors the Web frontend's `stores/device.ts` + `useDevicePlaybackSync.ts`
- * so Web & Android in the same account see and control each other live.
+ * so Web & Android in the same account see and control each other live,
+ * with REST polling fallback for serverless deployments (e.g. Vercel).
  */
 class DeviceSyncManager(
     context: Context,
@@ -118,41 +400,286 @@ class DeviceSyncManager(
     private val playbackController: PlaybackController,
     private val musicRepository: MusicRepository,
 ) {
-    private val prefs = context.getSharedPreferences("muse_device_sync", Context.MODE_PRIVATE)
-    val deviceId: String = prefs.getString("device_id", null) ?: run {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val deviceId: String = prefs.getString(KEY_DEVICE_ID, null)?.takeIf { it.isNotBlank() } ?: run {
         val created = "android-${UUID.randomUUID().toString().take(12)}"
-        prefs.edit().putString("device_id", created).apply()
+        prefs.edit().putString(KEY_DEVICE_ID, created).apply()
         created
     }
-    private val deviceName: String = "MUSE Android (${Build.MODEL.orEmpty().ifBlank { "Phone" }})"
+    private val deviceType: String = resolveDeviceType(
+        isTablet = (context.resources.configuration.screenLayout and Configuration.SCREENLAYOUT_SIZE_MASK) >=
+            Configuration.SCREENLAYOUT_SIZE_LARGE,
+    )
+    private var deviceName: String = resolveFriendlyDeviceName(
+        manufacturer = Build.MANUFACTURER,
+        model = Build.MODEL,
+        customName = prefs.getString(KEY_CUSTOM_DEVICE_NAME, null),
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var active = false
     private var sessionDeviceId: String? = null
     private var ws: WebSocket? = null
     private val wsConnected = MutableStateFlow(false)
+    val isWsConnected: StateFlow<Boolean> = wsConnected.asStateFlow()
+
     private var connectJob: Job? = null
     private var heartbeatJob: Job? = null
     private var stateBroadcastJob: Job? = null
     private var restPollJob: Job? = null
+    private var messageClearJob: Job? = null
 
-    private val _devices = MutableStateFlow<List<ConnectedDeviceDto>>(emptyList())
-    val devices: StateFlow<List<ConnectedDeviceDto>> = _devices.asStateFlow()
+    private var rawDevices: List<ConnectedDeviceDto> = emptyList()
+    private val deviceAliases: MutableMap<String, String> = loadAliases()
 
-    fun refreshDevices() {
-        scope.launch {
-            runCatching { api.listDevices().data?.devices.orEmpty() }
-                .onSuccess { list ->
-                    _devices.value = list.filter { it.deviceId != deviceId && it.deviceId != sessionDeviceId }
-                }
+    private val _devices = MutableStateFlow<List<ConnectedDeviceItem>>(emptyList())
+    val devices: StateFlow<List<ConnectedDeviceItem>> = _devices.asStateFlow()
+
+    private val _remotePlaybackState = MutableStateFlow<RemotePlaybackStateDto?>(null)
+    val remotePlaybackState: StateFlow<RemotePlaybackStateDto?> = _remotePlaybackState.asStateFlow()
+
+    private val _isLoadingDevices = MutableStateFlow(false)
+    val isLoadingDevices: StateFlow<Boolean> = _isLoadingDevices.asStateFlow()
+
+    private val _devicesError = MutableStateFlow<String?>(null)
+    val devicesError: StateFlow<String?> = _devicesError.asStateFlow()
+
+    private val _actionMessage = MutableStateFlow<String?>(null)
+    val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    private val _busyDeviceIds = MutableStateFlow<Set<String>>(emptySet())
+    val busyDeviceIds: StateFlow<Set<String>> = _busyDeviceIds.asStateFlow()
+
+    init {
+        musicRepository.onLikeChanged = { trackId, liked ->
+            broadcastLikeUpdated(trackId, liked)
+        }
+        rebuildDevicesList()
+    }
+
+    private fun loadAliases(): MutableMap<String, String> {
+        val raw = prefs.getString(KEY_DEVICE_ALIASES, null) ?: return mutableMapOf()
+        return runCatching {
+            json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), raw).toMutableMap()
+        }.getOrDefault(mutableMapOf())
+    }
+
+    private fun persistAliases() {
+        runCatching {
+            val encoded = json.encodeToString(
+                MapSerializer(String.serializer(), String.serializer()),
+                deviceAliases.toMap(),
+            )
+            prefs.edit().putString(KEY_DEVICE_ALIASES, encoded).apply()
         }
     }
 
-    fun sendRemoteCommandOrTransfer(targetDeviceId: String, command: String = "TRANSFER") {
+    private fun showTransientMessage(msg: String) {
+        _actionMessage.value = msg
+        messageClearJob?.cancel()
+        messageClearJob = scope.launch {
+            delay(3_200L)
+            if (_actionMessage.value == msg) {
+                _actionMessage.value = null
+            }
+        }
+    }
+
+    fun clearActionMessage() {
+        messageClearJob?.cancel()
+        _actionMessage.value = null
+    }
+
+    private fun rebuildDevicesList() {
+        _devices.value = mapConnectedDevices(
+            rawList = rawDevices,
+            localDeviceId = deviceId,
+            sessionDeviceId = sessionDeviceId,
+            localDeviceName = deviceName,
+            localDeviceType = deviceType,
+            remoteState = _remotePlaybackState.value,
+            localState = playbackController.state.value,
+            aliases = deviceAliases,
+        )
+    }
+
+    fun refreshDevices(showLoading: Boolean = true) {
+        scope.launch {
+            refreshDevicesInternal(showLoading = showLoading)
+        }
+    }
+
+    private suspend fun refreshDevicesInternal(showLoading: Boolean) {
+        if (showLoading) _isLoadingDevices.value = true
+        try {
+            val stateResult = runCatching { api.getPlaybackState().data }
+            if (stateResult.isSuccess) {
+                val latestState = stateResult.getOrNull()
+                if (latestState != null && (latestState.trackId.isNotBlank() || latestState.activeDeviceId.isNotBlank())) {
+                    _remotePlaybackState.value = latestState
+                }
+            }
+            val listResult = api.listDevices()
+            if (!listResult.success && listResult.data == null) {
+                _devicesError.value = listResult.message?.takeIf { it.isNotBlank() }
+                    ?: "دریافت فهرست دستگاه‌ها ناموفق بود."
+            } else {
+                rawDevices = listResult.data?.devices.orEmpty()
+                _devicesError.value = null
+            }
+            rebuildDevicesList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Log.w(TAG, "listDevices failed: ${e.message}")
+            _devicesError.value = "دریافت فهرست دستگاه‌ها ناموفق بود. اتصال اینترنت را بررسی کنید."
+            rebuildDevicesList()
+        } finally {
+            if (showLoading) _isLoadingDevices.value = false
+        }
+    }
+
+    fun renameDevice(targetDeviceId: String, newName: String) {
+        val cleaned = newName.trim().take(100)
+        if (cleaned.isEmpty()) return
+        val isCurrent = isForThisDevice(targetDeviceId)
+        scope.launch {
+            _busyDeviceIds.update { it + targetDeviceId }
+            try {
+                if (isCurrent) {
+                    deviceName = cleaned
+                    prefs.edit().putString(KEY_CUSTOM_DEVICE_NAME, cleaned).apply()
+                    deviceAliases.remove(targetDeviceId)
+                    persistAliases()
+                    runCatching {
+                        api.registerDevice(
+                            DeviceRegisterBody(
+                                deviceId = deviceId,
+                                deviceName = deviceName,
+                                deviceType = deviceType,
+                            ),
+                        )
+                    }.onSuccess {
+                        showTransientMessage("نام این دستگاه ذخیره و همگام شد.")
+                    }.onFailure {
+                        showTransientMessage("نام محلی ذخیره شد؛ همگام‌سازی با سرور انجام نشد.")
+                    }
+                    refreshDevicesInternal(showLoading = false)
+                } else {
+                    deviceAliases[targetDeviceId] = cleaned
+                    persistAliases()
+                    rebuildDevicesList()
+                    showTransientMessage("نام نمایشی دستگاه در این گوشی ذخیره شد.")
+                }
+            } finally {
+                _busyDeviceIds.update { it - targetDeviceId }
+            }
+        }
+    }
+
+    fun revokeDevice(targetDeviceId: String) {
+        if (targetDeviceId.isBlank() || isForThisDevice(targetDeviceId)) return
+        if (_busyDeviceIds.value.contains(targetDeviceId)) return
+        scope.launch {
+            _busyDeviceIds.update { it + targetDeviceId }
+            try {
+                val res = api.revokeDevice(RevokeDeviceBody(deviceId = targetDeviceId))
+                if (res.success || res.data != null) {
+                    rawDevices = rawDevices.filterNot { it.deviceId == targetDeviceId }
+                    deviceAliases.remove(targetDeviceId)
+                    persistAliases()
+                    rebuildDevicesList()
+                    showTransientMessage("دستگاه با موفقیت قطع شد.")
+                    refreshDevicesInternal(showLoading = false)
+                } else {
+                    showTransientMessage(res.message ?: "قطع دستگاه ناموفق بود.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w(TAG, "revokeDevice failed: ${e.message}")
+                showTransientMessage("خطا در قطع دستگاه. دوباره تلاش کنید.")
+            } finally {
+                _busyDeviceIds.update { it - targetDeviceId }
+            }
+        }
+    }
+
+    fun revokeAllOtherDevices() {
+        scope.launch {
+            _isLoadingDevices.value = true
+            try {
+                val res = api.revokeAllDevices()
+                val count = res.data?.revoked ?: 0
+                rawDevices = rawDevices.filter { isForThisDevice(it.deviceId) }
+                deviceAliases.keys.retainAll { isForThisDevice(it) }
+                persistAliases()
+                rebuildDevicesList()
+                showTransientMessage(
+                    if (count > 0) "$count دستگاه دیگر قطع شد." else "همه دستگاه‌های دیگر قطع شدند.",
+                )
+                refreshDevicesInternal(showLoading = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w(TAG, "revokeAllDevices failed: ${e.message}")
+                showTransientMessage("خطا در قطع دستگاه‌های دیگر.")
+            } finally {
+                _isLoadingDevices.value = false
+            }
+        }
+    }
+
+    /**
+     * Pulls the currently active remote playback snapshot onto this Android device
+     * and asks the remote device to pause so both don't play simultaneously.
+     */
+    fun transferPlaybackHere() {
+        val snap = _remotePlaybackState.value
+        val sourceRemoteId = snap?.activeDeviceId?.takeIf { it.isNotBlank() && !isForThisDevice(it) }
+        if (snap == null || snap.trackId.isBlank()) {
+            showTransientMessage("پخش فعالی روی دستگاه دیگر پیدا نشد.")
+            return
+        }
+        scope.launch(Dispatchers.Main.immediate) {
+            val snapObj = buildJsonObject {
+                put("activeDeviceId", deviceId)
+                put("trackId", snap.trackId)
+                put("title", snap.title)
+                put("artist", snap.artist)
+                snap.coverUrl?.let { put("coverUrl", it) }
+                put("positionMs", snap.positionMs)
+                put("durationMs", snap.durationMs)
+                put("isPlaying", true)
+                put("shuffle", snap.shuffle)
+                snap.shuffleMode?.let { put("shuffleMode", it) }
+                snap.repeatMode?.let { put("repeatMode", it) }
+                if (snap.queueTrackIds.isNotEmpty()) {
+                    put("queueTrackIds", buildJsonArray {
+                        snap.queueTrackIds.take(50).forEach { add(JsonPrimitive(it)) }
+                    })
+                }
+            }
+            handleTransfer(transferId = null, targetId = deviceId, snap = snapObj)
+            if (sourceRemoteId != null) {
+                sendRemoteCommandOrTransfer(sourceRemoteId, "PAUSE")
+            }
+            showTransientMessage("پخش به این دستگاه منتقل شد.")
+        }
+    }
+
+    fun sendRemoteCommandOrTransfer(
+        targetDeviceId: String,
+        command: String = "TRANSFER",
+        positionMs: Long? = null,
+        volume: Float? = null,
+    ) {
+        if (targetDeviceId.isBlank()) return
+        val normalizedCommand = normalizeRemoteCommand(command)
         val state = playbackController.state.value
         val track = state.currentTrack
         scope.launch {
-            val payload = buildJsonObject {
+            val snapshotPayload = buildJsonObject {
                 put("activeDeviceId", deviceId)
                 if (track != null) {
                     put("trackId", track.id)
@@ -160,13 +687,33 @@ class DeviceSyncManager(
                     put("artist", track.artistName)
                     track.coverUrl?.let { put("coverUrl", it) }
                 }
-                put("positionMs", state.positionMs)
+                put("positionMs", positionMs ?: state.positionMs)
                 put("durationMs", state.durationMs)
                 put("isPlaying", state.isPlaying)
-                put("shuffle", state.shuffleEnabled)
+                put("shuffle", state.shuffleMode != ShuffleMode.OFF)
+                put("shuffleMode", shuffleModeToWire(state.shuffleMode))
+                put("repeatMode", repeatModeToWire(state.repeatMode))
+                if (volume != null) {
+                    put("volume", volume.coerceIn(0f, 1f))
+                }
+                if (state.queue.isNotEmpty()) {
+                    put("queueTrackIds", buildJsonArray {
+                        state.queue.take(50).forEach { add(JsonPrimitive(it.id)) }
+                    })
+                }
             }
-            if (ws != null) {
-                val frame = if (command == "TRANSFER") {
+            val cmdPayload = buildJsonObject {
+                put("command", normalizedCommand)
+                put("sourceDeviceId", deviceId)
+                put("targetDeviceId", targetDeviceId)
+                if (positionMs != null) put("positionMs", positionMs.coerceAtLeast(0L))
+                if (volume != null) put("volume", volume.coerceIn(0f, 1f))
+            }
+
+            var wsSent = false
+            val socket = ws
+            if (socket != null && wsConnected.value) {
+                val frame = if (normalizedCommand == "TRANSFER") {
                     buildJsonObject {
                         put("type", "device.transfer")
                         put(
@@ -175,35 +722,40 @@ class DeviceSyncManager(
                                 put("sourceDeviceId", deviceId)
                                 put("targetDeviceId", targetDeviceId)
                                 put("transferId", UUID.randomUUID().toString())
-                                put("snapshot", payload)
+                                put("snapshot", snapshotPayload)
                             },
                         )
                     }
                 } else {
                     buildJsonObject {
                         put("type", "playback.command")
-                        put(
-                            "payload",
-                            buildJsonObject {
-                                put("command", command)
-                                put("sourceDeviceId", deviceId)
-                                put("targetDeviceId", targetDeviceId)
-                            },
-                        )
+                        put("payload", cmdPayload)
                     }
                 }
-                ws?.send(frame.toString())
+                wsSent = socket.send(frame.toString())
             }
-            // Also send via REST relay so serverless deployments receive it too
-            runCatching {
+
+            // Always send via REST relay too so serverless deployments (Vercel) receive it reliably.
+            val restResult = runCatching {
                 api.sendCommand(
                     buildJsonObject {
-                        put("command", command)
+                        put("command", normalizedCommand)
                         put("targetDeviceId", targetDeviceId)
                         put("sourceDeviceId", deviceId)
-                        put("payload", payload)
+                        put("payload", if (normalizedCommand == "TRANSFER") snapshotPayload else cmdPayload)
                     },
                 )
+            }
+            if (normalizedCommand == "TRANSFER") {
+                if (wsSent || restResult.isSuccess) {
+                    val targetName = _devices.value.firstOrNull { it.deviceId == targetDeviceId }?.displayName
+                    showTransientMessage(
+                        if (!targetName.isNullOrBlank()) "درخواست انتقال پخش به «$targetName» ارسال شد."
+                        else "درخواست انتقال پخش ارسال شد.",
+                    )
+                } else {
+                    showTransientMessage("ارسال درخواست انتقال پخش ناموفق بود.")
+                }
             }
         }
     }
@@ -218,20 +770,26 @@ class DeviceSyncManager(
                     DeviceRegisterBody(
                         deviceId = deviceId,
                         deviceName = deviceName,
-                        deviceType = "phone",
+                        deviceType = deviceType,
                     ),
                 )
             }.onFailure {
-                Log.w("MuseDeviceSync", "registerDevice failed: ${it.message}")
+                Log.w(TAG, "registerDevice failed: ${it.message}")
             }
-            refreshDevices()
+            refreshDevicesInternal(showLoading = false)
             connectLoop()
         }
         restPollJob = scope.launch {
             wsConnected.collectLatest { connected ->
+                var tick = 0
                 if (!connected) {
                     while (active) {
                         pollRemoteCommands()
+                        // Refresh devices + remote playback state every 9s while WS is down (Vercel serverless fallback).
+                        if (tick % 3 == 0) {
+                            refreshDevicesInternal(showLoading = false)
+                        }
+                        tick++
                         delay(REST_POLL_FALLBACK_INTERVAL_MS)
                     }
                 } else {
@@ -248,6 +806,7 @@ class DeviceSyncManager(
                 .map { Triple(it.currentTrack?.id, it.isPlaying, it.positionMs / 2000L) }
                 .distinctUntilChanged()
                 .collect {
+                    rebuildDevicesList()
                     if (active && playbackController.state.value.currentTrack != null) {
                         broadcastPlaybackState(playbackController.state.value)
                     }
@@ -261,11 +820,13 @@ class DeviceSyncManager(
         heartbeatJob?.cancel()
         stateBroadcastJob?.cancel()
         restPollJob?.cancel()
+        messageClearJob?.cancel()
         wsConnected.value = false
         connectJob = null
         heartbeatJob = null
         stateBroadcastJob = null
         restPollJob = null
+        messageClearJob = null
         ws?.close(1000, "logout")
         ws = null
     }
@@ -279,11 +840,12 @@ class DeviceSyncManager(
             return
         }
         cmds.forEach { cmd ->
+            val normalized = normalizeRemoteCommand(cmd.command)
             scope.launch(Dispatchers.Main.immediate) {
-                if (cmd.command == "TRANSFER") {
+                if (normalized == "TRANSFER") {
                     handleTransfer(cmd.transferId, deviceId, cmd.payload)
                 } else {
-                    applyRemoteCommand(cmd.command, cmd.payload ?: buildJsonObject {})
+                    applyRemoteCommand(normalized, cmd.payload ?: buildJsonObject {})
                 }
             }
         }
@@ -299,7 +861,7 @@ class DeviceSyncManager(
                 continue
             }
             val wsUrl = buildWsUrl(ticket)
-            val closed = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val closed = CompletableDeferred<Unit>()
             val request = Request.Builder().url(wsUrl).build()
             ws = wsClient.newWebSocket(
                 request,
@@ -307,7 +869,7 @@ class DeviceSyncManager(
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         backoffMs = 2_000L
                         if (active) wsConnected.value = true
-                        Log.i("MuseDeviceSync", "Connected as $deviceId")
+                        Log.i(TAG, "Connected as $deviceId")
                         startHeartbeat(webSocket)
                         playbackController.state.value.takeIf { it.currentTrack != null }?.let {
                             broadcastPlaybackState(it)
@@ -319,7 +881,7 @@ class DeviceSyncManager(
                     }
 
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                        Log.w("MuseDeviceSync", "WS failure: ${t.message}")
+                        Log.w(TAG, "WS failure: ${t.message}")
                         heartbeatJob?.cancel()
                         wsConnected.value = false
                         ws = null
@@ -365,14 +927,14 @@ class DeviceSyncManager(
                     )
                 }
                 webSocket.send(frame.toString())
-                delay(20_000L)
+                delay(HEARTBEAT_INTERVAL_MS)
             }
         }
     }
 
     private fun isForThisDevice(targetId: String?): Boolean {
         if (targetId.isNullOrBlank()) return false
-        return targetId == deviceId || targetId == sessionDeviceId
+        return targetId == deviceId || (!sessionDeviceId.isNullOrBlank() && targetId == sessionDeviceId)
     }
 
     private fun handleMessage(raw: String) {
@@ -383,14 +945,27 @@ class DeviceSyncManager(
         when (type) {
             "connected" -> {
                 sessionDeviceId = payload["deviceId"]?.jsonPrimitive?.contentOrNull
-                Log.i("MuseDeviceSync", "Server sessionDeviceId=$sessionDeviceId (local=$deviceId)")
+                Log.i(TAG, "Server sessionDeviceId=$sessionDeviceId (local=$deviceId)")
+                rebuildDevicesList()
+            }
+
+            "device.connected", "device.disconnected" -> {
+                refreshDevices(showLoading = false)
+            }
+
+            "playback.state" -> {
+                val parsed = extractRemotePlaybackState(payload) ?: return
+                if (!isForThisDevice(parsed.activeDeviceId)) {
+                    _remotePlaybackState.value = parsed
+                    rebuildDevicesList()
+                }
             }
 
             "playback.command" -> {
                 val targetId = payload["targetDeviceId"]?.jsonPrimitive?.contentOrNull
                 if (!targetId.isNullOrBlank() && !isForThisDevice(targetId)) return
-                val command = payload["command"]?.jsonPrimitive?.contentOrNull ?: return
-                Log.i("MuseDeviceSync", "Received command=$command target=$targetId")
+                val command = payload["command"]?.jsonPrimitive?.contentOrNull?.let(::normalizeRemoteCommand) ?: return
+                Log.i(TAG, "Received command=$command target=$targetId")
                 scope.launch(Dispatchers.Main.immediate) {
                     applyRemoteCommand(command, payload)
                 }
@@ -404,7 +979,7 @@ class DeviceSyncManager(
 
             "device.transfer" -> {
                 val targetId = payload["targetDeviceId"]?.jsonPrimitive?.contentOrNull ?: return
-                Log.i("MuseDeviceSync", "Received transfer target=$targetId (local=$deviceId session=$sessionDeviceId)")
+                Log.i(TAG, "Received transfer target=$targetId (local=$deviceId session=$sessionDeviceId)")
                 if (!isForThisDevice(targetId)) return
                 val transferId = payload["transferId"]?.jsonPrimitive?.contentOrNull
                 val snap = payload["snapshot"] as? JsonObject
@@ -412,11 +987,22 @@ class DeviceSyncManager(
                     handleTransfer(transferId, targetId, snap)
                 }
             }
+
+            "device.transfer_ack" -> {
+                val ok = payload["ok"]?.jsonPrimitive?.booleanOrNull ?: false
+                if (!ok) {
+                    val err = payload["error"]?.jsonPrimitive?.contentOrNull
+                    showTransientMessage(
+                        if (err == "NO_ONLINE_TARGET_DEVICE") "دستگاه مقصد در دسترس نیست."
+                        else "انتقال پخش ناموفق بود.",
+                    )
+                }
+            }
         }
     }
 
     private suspend fun applyRemoteCommand(command: String, payload: JsonObject) {
-        when (command) {
+        when (normalizeRemoteCommand(command)) {
             "PLAY" -> {
                 val trackId = payload["trackId"]?.jsonPrimitive?.contentOrNull
                 if (!trackId.isNullOrBlank()) {
@@ -428,6 +1014,7 @@ class DeviceSyncManager(
             }
             "PAUSE" -> if (playbackController.state.value.isPlaying) playbackController.togglePlayPause()
             "RESUME" -> if (!playbackController.state.value.isPlaying) playbackController.togglePlayPause()
+            "PLAY_PAUSE" -> playbackController.togglePlayPause()
             "NEXT" -> playbackController.skipNext()
             "PREVIOUS" -> playbackController.skipPrevious()
             "SEEK" -> {
@@ -435,9 +1022,15 @@ class DeviceSyncManager(
                     ?: payload["positionSeconds"]?.jsonPrimitive?.longOrNull?.times(1000L)
                 if (posMs != null) playbackController.seekTo(posMs)
             }
+            "SET_VOLUME" -> {
+                val rawVol = payload["volume"]?.jsonPrimitive?.floatOrNull
+                if (rawVol != null) {
+                    val normalized = if (rawVol > 1f) rawVol / 100f else rawVol
+                    playbackController.setVolume(normalized.coerceIn(0f, 1f))
+                }
+            }
             "SET_SHUFFLE" -> {
-                val modeStr = payload["shuffleMode"]?.jsonPrimitive?.contentOrNull
-                when (modeStr) {
+                when (payload["shuffleMode"]?.jsonPrimitive?.contentOrNull) {
                     "off" -> playbackController.setShuffleMode(ShuffleMode.OFF)
                     "queue" -> playbackController.setShuffleMode(ShuffleMode.QUEUE)
                     "catalog" -> playbackController.setShuffleMode(ShuffleMode.CATALOG)
@@ -463,7 +1056,7 @@ class DeviceSyncManager(
     }
 
     private suspend fun handleTransfer(transferId: String?, targetId: String, snap: JsonObject?) {
-        // Send immediate ACK so Web never hits its 6s timeout while audio resolves/buffers
+        // Send immediate ACK so Web never hits its 6s timeout while audio resolves/buffers.
         val ack = buildJsonObject {
             put("type", "device.transfer_ack")
             put(
@@ -476,12 +1069,12 @@ class DeviceSyncManager(
             )
         }
         val sent = ws?.send(ack.toString()) ?: false
-        Log.i("MuseDeviceSync", "Sent transfer_ack ok=true sent=$sent target=$targetId")
+        Log.i(TAG, "Sent transfer_ack ok=true sent=$sent target=$targetId")
 
         val trackId = snap?.get("trackId")?.jsonPrimitive?.contentOrNull
         if (!trackId.isNullOrBlank()) {
             val resolved = musicRepository.resolvePlaybackTrack(trackId).getOrNull()
-                ?: ir.muse.app.domain.model.Track(
+                ?: Track(
                     id = trackId,
                     title = snap["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                     artistName = snap["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -519,20 +1112,13 @@ class DeviceSyncManager(
                 "one" -> playbackController.setRepeatMode(RepeatMode.ONE)
             }
             val fullQueue = (listOf(resolved) + extraQueue).distinctBy { it.id }
-            playbackController.playTrack(resolved, fullQueue)
-            val posMs = snap["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L
-            if (posMs > 0L) playbackController.seekTo(posMs)
+            val posMs = snap["positionMs"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L
+            playbackController.playTrack(resolved, fullQueue, startPositionMs = posMs)
             val shouldPlay = snap["isPlaying"]?.jsonPrimitive?.booleanOrNull ?: true
             if (!shouldPlay && playbackController.state.value.isPlaying) {
                 playbackController.togglePlayPause()
             }
             broadcastPlaybackState(playbackController.state.value)
-        }
-    }
-
-    init {
-        musicRepository.onLikeChanged = { trackId, liked ->
-            broadcastLikeUpdated(trackId, liked)
         }
     }
 
@@ -555,20 +1141,11 @@ class DeviceSyncManager(
 
     fun broadcastPlaybackState(state: PlaybackState) {
         val track = state.currentTrack ?: return
-        val repeatStr = when (state.repeatMode) {
-            RepeatMode.OFF -> "off"
-            RepeatMode.ALL -> "all"
-            RepeatMode.ONE -> "one"
-        }
-        val shuffleModeStr = when (state.shuffleMode) {
-            ShuffleMode.OFF -> "off"
-            ShuffleMode.QUEUE -> "queue"
-            ShuffleMode.CATALOG -> "catalog"
-            ShuffleMode.SIMILAR -> "similar"
-        }
+        val repeatStr = repeatModeToWire(state.repeatMode)
+        val shuffleModeStr = shuffleModeToWire(state.shuffleMode)
         val queueIdsJson = buildJsonArray {
             state.queue.take(50).forEach { qTrack ->
-                add(kotlinx.serialization.json.JsonPrimitive(qTrack.id))
+                add(JsonPrimitive(qTrack.id))
             }
         }
         val statePayload = buildJsonObject {
@@ -583,11 +1160,12 @@ class DeviceSyncManager(
             put("shuffle", state.shuffleMode != ShuffleMode.OFF)
             put("shuffleMode", shuffleModeStr)
             put("repeatMode", repeatStr)
+            put("volume", playbackController.getVolume())
             put("queueTrackIds", queueIdsJson)
             put("updatedAt", System.currentTimeMillis())
         }
         val socket = ws
-        if (socket != null) {
+        if (socket != null && wsConnected.value) {
             val frame = buildJsonObject {
                 put("type", "playback.state")
                 put("payload", statePayload)
@@ -600,7 +1178,26 @@ class DeviceSyncManager(
         }
     }
 
+    private fun shuffleModeToWire(mode: ShuffleMode): String = when (mode) {
+        ShuffleMode.OFF -> "off"
+        ShuffleMode.QUEUE -> "queue"
+        ShuffleMode.CATALOG -> "catalog"
+        ShuffleMode.SIMILAR -> "similar"
+    }
+
+    private fun repeatModeToWire(mode: RepeatMode): String = when (mode) {
+        RepeatMode.OFF -> "off"
+        RepeatMode.ALL -> "all"
+        RepeatMode.ONE -> "one"
+    }
+
     companion object {
+        private const val TAG = "MuseDeviceSync"
+        private const val PREFS_NAME = "muse_device_sync"
+        private const val KEY_DEVICE_ID = "device_id"
+        private const val KEY_CUSTOM_DEVICE_NAME = "custom_device_name"
+        private const val KEY_DEVICE_ALIASES = "device_aliases"
+        private const val HEARTBEAT_INTERVAL_MS = 20_000L
         private const val REST_POLL_FALLBACK_INTERVAL_MS = 3_000L
         private const val REST_POLL_CONNECTED_INTERVAL_MS = 60_000L
     }

@@ -14,8 +14,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -41,44 +44,63 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Laptop
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.TabletAndroid
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -104,10 +126,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -115,7 +141,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +152,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.muse.app.core.designsystem.DangerCoral
 import ir.muse.app.core.designsystem.DangerSubtle
+import ir.muse.app.core.designsystem.isPersianText
 import ir.muse.app.core.designsystem.lyricsStyleFor
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MusePlaylistCover
@@ -140,8 +169,108 @@ import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.RepeatMode
 import ir.muse.app.domain.model.ShuffleMode
 import ir.muse.app.playback.controller.PlaybackController
+import ir.muse.app.playback.sync.ConnectedDeviceItem
+import ir.muse.app.playback.sync.DeviceIconKind
 import ir.muse.app.playback.sync.DeviceSyncManager
 import kotlinx.coroutines.launch
+
+/**
+ * Renders single-line text with smooth conditional marquee scrolling and soft horizontal
+ * edge fading ONLY when the text actually overflows its available width.
+ * Automatically picks RTL or LTR direction per script (Persian vs English).
+ */
+@Composable
+private fun MarqueeTrackText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+    textAlign: TextAlign = TextAlign.Start,
+) {
+    val isPersian = remember(text) { isPersianText(text) }
+    val textDirection = if (isPersian) LayoutDirection.Rtl else LayoutDirection.Ltr
+    val resolvedStyle = style.copy(
+        color = color,
+        fontWeight = fontWeight ?: style.fontWeight,
+        textDirection = if (isPersian) TextDirection.Rtl else TextDirection.Ltr,
+        textAlign = textAlign,
+    )
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val fadeWidthPx = remember(density) { with(density) { 14.dp.toPx() } }
+
+    BoxWithConstraints(modifier = modifier) {
+        val maxWidthPx = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+        val intrinsicWidthPx = remember(text, resolvedStyle, maxWidthPx) {
+            if (maxWidthPx <= 0 || text.isEmpty()) {
+                0
+            } else {
+                textMeasurer.measure(
+                    text = text,
+                    style = resolvedStyle,
+                    softWrap = false,
+                    maxLines = 1,
+                ).size.width
+            }
+        }
+        val shouldMarquee = maxWidthPx > 0 && intrinsicWidthPx > maxWidthPx
+        val containerAlignment = if (textAlign == TextAlign.Center && !shouldMarquee) {
+            Alignment.Center
+        } else {
+            Alignment.CenterStart
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (shouldMarquee) {
+                        Modifier
+                            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                            .drawWithContent {
+                                drawContent()
+                                val width = size.width
+                                if (width > fadeWidthPx * 2f) {
+                                    val fadeFrac = (fadeWidthPx / width).coerceIn(0.02f, 0.16f)
+                                    drawRect(
+                                        brush = Brush.horizontalGradient(
+                                            0f to Color.Transparent,
+                                            fadeFrac to Color.Black,
+                                            (1f - fadeFrac) to Color.Black,
+                                            1f to Color.Transparent,
+                                        ),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                            }
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = containerAlignment,
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides textDirection) {
+                Text(
+                    text = text,
+                    style = resolvedStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = if (shouldMarquee) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    modifier = if (shouldMarquee) {
+                        Modifier.basicMarquee(
+                            iterations = Int.MAX_VALUE,
+                            initialDelayMillis = 1800,
+                            repeatDelayMillis = 1500,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun MiniPlayerBar(
@@ -232,9 +361,21 @@ fun MiniPlayerBar(
                 shape = RoundedCornerShape(16.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artistName, style = MaterialTheme.typography.bodySmall, color = colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                MarqueeTrackText(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+                MarqueeTrackText(
+                    text = track.artistName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,7 +385,7 @@ fun MiniPlayerBar(
                             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                             label = "miniLikeScale",
                         )
-                        IconButton(onClick = onToggleLike, modifier = Modifier.size(44.dp)) {
+                        IconButton(onClick = onToggleLike, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 imageVector = if (resolvedLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = if (resolvedLiked) "حذف لایک" else "لایک",
@@ -260,23 +401,30 @@ fun MiniPlayerBar(
                     }
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(accent)
                             .clickable(onClick = onTogglePlay),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (state.isBuffering) {
-                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = onAccent, strokeWidth = 2.dp)
-                        } else {
-                            Icon(
-                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (state.isPlaying) "توقف" else "پخش",
-                                tint = onAccent,
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (state.isBuffering) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = onAccent, strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (state.isPlaying) "توقف" else "پخش",
+                                    tint = onAccent,
+                                )
+                            }
                         }
                     }
-                    IconButton(onClick = onNext) {
+                    IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = colorScheme.onSurfaceVariant)
                     }
                 }
@@ -366,6 +514,14 @@ fun FullscreenPlayerScreen(
     var showRepeatDialog by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var showShareSheet by remember { mutableStateOf(false) }
+    val connectedDevices = if (deviceSyncManager != null) {
+        deviceSyncManager.devices.collectAsState().value
+    } else {
+        emptyList()
+    }
+    val hasOnlineOtherDevice = remember(connectedDevices) {
+        connectedDevices.any { !it.isCurrent && it.online }
+    }
 
     if (showShuffleDialog) {
         val shuffleOptions = listOf(
@@ -497,60 +653,10 @@ fun FullscreenPlayerScreen(
     }
 
     if (showDevicesDialog && deviceSyncManager != null) {
-        val remoteDevices = deviceSyncManager.devices.collectAsState().value
-        LaunchedEffect(Unit) { deviceSyncManager.refreshDevices() }
-        AlertDialog(
-            onDismissRequest = { showDevicesDialog = false },
-            containerColor = colorScheme.surfaceContainerHigh,
-            title = { Text("دستگاه‌های متصل", color = colorScheme.onSurface) },
-            text = {
-                if (remoteDevices.isEmpty()) {
-                    Text(
-                        text = "دستگاه آنلاین دیگری روی این حساب پیدا نشد. برنامه وب را باز کن.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        remoteDevices.forEach { dev ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(MaterialTheme.shapes.medium)
-                                    .background(colorScheme.surfaceContainerHigh)
-                                    .clickable {
-                                        deviceSyncManager.sendRemoteCommandOrTransfer(dev.deviceId, "TRANSFER")
-                                        showDevicesDialog = false
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = dev.deviceName?.takeIf { it.isNotBlank() } ?: dev.deviceType,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = if (dev.online) "آنلاین — لمس برای انتقال پخش" else "آفلاین",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (dev.online) accent else colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Icon(Icons.Rounded.Devices, contentDescription = null, tint = if (dev.online) accent else colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showDevicesDialog = false }) {
-                    Text("بستن", color = colorScheme.onSurfaceVariant)
-                }
-            },
+        ConnectedDevicesSheet(
+            deviceSyncManager = deviceSyncManager,
+            accent = accent,
+            onDismiss = { showDevicesDialog = false },
         )
     }
 
@@ -716,7 +822,7 @@ fun FullscreenPlayerScreen(
                     .background(Color.White.copy(alpha = 0.26f)),
             )
         }
-        // Minimal top header
+        // Minimal top header (all interactive targets >= 48dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -726,14 +832,24 @@ fun FullscreenPlayerScreen(
         ) {
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)),
+                modifier = Modifier.size(48.dp),
             ) {
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "بستن", tint = colorScheme.onSurface, modifier = Modifier.size(26.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "بستن", tint = colorScheme.onSurface, modifier = Modifier.size(26.dp))
+                }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -757,52 +873,63 @@ fun FullscreenPlayerScreen(
                     }
                 }
                 if (!track.albumTitle.isNullOrBlank()) {
-                    Text(
+                    MarqueeTrackText(
                         text = track.albumTitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (track.albumId.isNotBlank() && onOpenAlbum != null) accent else colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                         modifier = if (track.albumId.isNotBlank() && onOpenAlbum != null) {
                             Modifier.clickable {
                                 onDismiss()
                                 onOpenAlbum(track.albumId)
                             }
-                        } else Modifier,
-                    )
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                IconButton(
-                    onClick = { activeTab = if (activeTab == PlayerTab.LYRICS) PlayerTab.ARTWORK else PlayerTab.LYRICS },
-                    enabled = !lyricsLoading && hasLyrics,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (activeTab == PlayerTab.LYRICS && hasLyrics) accent.copy(alpha = 0.18f) else Color.Transparent),
-                ) {
-                    Icon(
-                        Icons.Rounded.Lyrics,
-                        contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
-                        tint = when {
-                            !lyricsLoading && !hasLyrics -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                            activeTab == PlayerTab.LYRICS -> accent
-                            else -> colorScheme.onSurfaceVariant
+                        } else {
+                            Modifier
                         },
                     )
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { activeTab = if (activeTab == PlayerTab.LYRICS) PlayerTab.ARTWORK else PlayerTab.LYRICS },
+                    enabled = !lyricsLoading && hasLyrics,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (activeTab == PlayerTab.LYRICS && hasLyrics) accent.copy(alpha = 0.18f) else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Lyrics,
+                            contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
+                            tint = when {
+                                !lyricsLoading && !hasLyrics -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                activeTab == PlayerTab.LYRICS -> accent
+                                else -> colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
                 IconButton(
                     onClick = { activeTab = if (activeTab == PlayerTab.QUEUE) PlayerTab.ARTWORK else PlayerTab.QUEUE },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(if (activeTab == PlayerTab.QUEUE) accent.copy(alpha = 0.18f) else Color.Transparent),
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = "صف پخش",
-                        tint = if (activeTab == PlayerTab.QUEUE) accent else colorScheme.onSurfaceVariant,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(if (activeTab == PlayerTab.QUEUE) accent.copy(alpha = 0.18f) else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = "صف پخش",
+                            tint = if (activeTab == PlayerTab.QUEUE) accent else colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -1315,11 +1442,10 @@ fun FullscreenPlayerScreen(
                                                     {
                                                         Row(
                                                             verticalAlignment = Alignment.CenterVertically,
-                                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                                                         ) {
                                                             IconButton(
                                                                 onClick = { controller.removeFromQueue(idx) },
-                                                                modifier = Modifier.size(34.dp),
+                                                                modifier = Modifier.size(48.dp),
                                                             ) {
                                                                 Icon(
                                                                     Icons.Rounded.Close,
@@ -1330,7 +1456,7 @@ fun FullscreenPlayerScreen(
                                                             }
                                                             Box(
                                                                 modifier = Modifier
-                                                                    .size(36.dp)
+                                                                    .size(48.dp)
                                                                     .clip(RoundedCornerShape(10.dp))
                                                                     .pointerInput(itemKey) {
                                                                         detectDragGestures(
@@ -1516,66 +1642,51 @@ fun FullscreenPlayerScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                val titleFontSize = when {
-                    track.title.length > 36 -> 15.sp
-                    track.title.length > 22 -> 18.sp
-                    else -> 22.sp
-                }
-                Text(
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                MarqueeTrackText(
                     text = track.title,
                     style = MaterialTheme.typography.headlineSmall.copy(
-                        fontSize = titleFontSize,
-                        lineHeight = titleFontSize * 1.25f,
-                        textDirection = TextDirection.Content,
+                        fontSize = 22.sp,
+                        lineHeight = 28.sp,
                     ),
+                    color = colorScheme.onSurface,
                     fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                MarqueeTrackText(
                     text = track.artistName,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 15.sp,
+                    ),
                     color = if (track.artistId.isNotBlank() && onOpenArtist != null) accent else colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (track.artistId.isNotBlank() && onOpenArtist != null) {
-                        Modifier.clickable {
-                            onDismiss()
-                            onOpenArtist(track.artistId)
-                        }
-                    } else Modifier,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .heightIn(min = 28.dp)
+                        .then(
+                            if (track.artistId.isNotBlank() && onOpenArtist != null) {
+                                Modifier.clickable {
+                                    onDismiss()
+                                    onOpenArtist(track.artistId)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!isGuest) {
-                    IconButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                musicRepository.toggleLikeTrack(track)
-                            }
-                        },
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
-                            tint = if (isLiked) accent else colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = { showMoreSheet = true },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "گزینه‌های بیشتر",
-                        tint = colorScheme.onSurfaceVariant,
-                    )
-                }
+            IconButton(
+                onClick = { showMoreSheet = true },
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "گزینه‌های بیشتر",
+                    tint = colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -1829,21 +1940,27 @@ fun FullscreenPlayerScreen(
                         }
                     }
                 }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(
                         formatDuration(displayedPositionMs),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (isDragging) accent else colorScheme.onSurfaceVariant,
-                        fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Normal,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = if (isDragging) accent else colorScheme.onSurface.copy(alpha = 0.84f),
+                        fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Medium,
                     )
                     Text(
                         formatDuration(state.durationMs),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = colorScheme.onSurface.copy(alpha = 0.78f),
+                        fontWeight = FontWeight.Medium,
                     )
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1858,7 +1975,10 @@ fun FullscreenPlayerScreen(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(contentAlignment = Alignment.Center) {
-                            IconButton(onClick = { showShuffleDialog = true }) {
+                            IconButton(
+                                onClick = { showShuffleDialog = true },
+                                modifier = Modifier.size(48.dp),
+                            ) {
                                 Icon(
                                     Icons.Rounded.Shuffle,
                                     contentDescription = "انتخاب حالت پخش تصادفی",
@@ -1891,7 +2011,10 @@ fun FullscreenPlayerScreen(
                                 .background(if (state.shuffleMode != ShuffleMode.OFF) accent else Color.Transparent),
                         )
                     }
-                    IconButton(onClick = { controller.skipPrevious() }) {
+                    IconButton(
+                        onClick = { controller.skipPrevious() },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "قبلی", tint = colorScheme.onSurface, modifier = Modifier.size(34.dp))
                     }
                     Box(
@@ -1914,11 +2037,17 @@ fun FullscreenPlayerScreen(
                             )
                         }
                     }
-                    IconButton(onClick = { controller.skipNext() }) {
+                    IconButton(
+                        onClick = { controller.skipNext() },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = colorScheme.onSurface, modifier = Modifier.size(34.dp))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        IconButton(onClick = { showRepeatDialog = true }) {
+                        IconButton(
+                            onClick = { showRepeatDialog = true },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                 contentDescription = "انتخاب حالت تکرار",
@@ -1935,6 +2064,830 @@ fun FullscreenPlayerScreen(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+
+        Spacer(Modifier.height(6.dp))
+
+        // Tidy quick action row (Like, Add to Playlist, Radio, Lyrics, Queue, Connected Devices, Share)
+        // Minimum 48dp touch targets; scrolls horizontally cleanly on narrow phones.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!isGuest) {
+                PlayerQuickActionButton(
+                    icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
+                    tint = if (isLiked) accent else colorScheme.onSurfaceVariant,
+                    active = isLiked,
+                    accent = accent,
+                    onClick = {
+                        coroutineScope.launch {
+                            musicRepository.toggleLikeTrack(track)
+                        }
+                    },
+                )
+                PlayerQuickActionButton(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = "افزودن به پلی‌لیست",
+                    tint = colorScheme.onSurfaceVariant,
+                    active = false,
+                    accent = accent,
+                    onClick = { showAddToPlaylist = true },
+                )
+            }
+            PlayerQuickActionButton(
+                icon = Icons.Rounded.AutoAwesome,
+                contentDescription = "رادیو این آهنگ",
+                tint = colorScheme.onSurfaceVariant,
+                active = false,
+                accent = accent,
+                onClick = { controller.startTrackRadio(track) },
+            )
+            PlayerQuickActionButton(
+                icon = Icons.Rounded.Lyrics,
+                contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
+                tint = when {
+                    !lyricsLoading && !hasLyrics -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    activeTab == PlayerTab.LYRICS -> accent
+                    else -> colorScheme.onSurfaceVariant
+                },
+                active = activeTab == PlayerTab.LYRICS && hasLyrics,
+                accent = accent,
+                enabled = !lyricsLoading && hasLyrics,
+                onClick = { activeTab = if (activeTab == PlayerTab.LYRICS) PlayerTab.ARTWORK else PlayerTab.LYRICS },
+            )
+            PlayerQuickActionButton(
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                contentDescription = "صف پخش",
+                tint = if (activeTab == PlayerTab.QUEUE) accent else colorScheme.onSurfaceVariant,
+                active = activeTab == PlayerTab.QUEUE,
+                accent = accent,
+                onClick = { activeTab = if (activeTab == PlayerTab.QUEUE) PlayerTab.ARTWORK else PlayerTab.QUEUE },
+            )
+            if (!isGuest && deviceSyncManager != null) {
+                PlayerQuickActionButton(
+                    icon = Icons.Rounded.Devices,
+                    contentDescription = "دستگاه‌های متصل",
+                    tint = if (hasOnlineOtherDevice) accent else colorScheme.onSurfaceVariant,
+                    active = hasOnlineOtherDevice,
+                    accent = accent,
+                    showBadgeDot = hasOnlineOtherDevice,
+                    onClick = { showDevicesDialog = true },
+                )
+            }
+            PlayerQuickActionButton(
+                icon = Icons.Rounded.Share,
+                contentDescription = "اشتراک‌گذاری",
+                tint = colorScheme.onSurfaceVariant,
+                active = false,
+                accent = accent,
+                onClick = { showShareSheet = true },
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun PlayerQuickActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    active: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    showBadgeDot: Boolean = false,
+) {
+    Box(
+        modifier = Modifier.size(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(if (active) accent.copy(alpha = 0.16f) else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+        if (showBadgeDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 8.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+        }
+    }
+}
+
+private fun iconForDeviceKind(kind: DeviceIconKind): ImageVector = when (kind) {
+    DeviceIconKind.PHONE -> Icons.Rounded.Smartphone
+    DeviceIconKind.TABLET -> Icons.Rounded.TabletAndroid
+    DeviceIconKind.LAPTOP -> Icons.Rounded.Laptop
+    DeviceIconKind.DESKTOP -> Icons.Rounded.Computer
+    DeviceIconKind.WEB -> Icons.Rounded.Language
+    DeviceIconKind.TV -> Icons.Rounded.Tv
+    DeviceIconKind.SPEAKER -> Icons.Rounded.Speaker
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConnectedDevicesSheet(
+    deviceSyncManager: DeviceSyncManager,
+    accent: Color,
+    onDismiss: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val devices by deviceSyncManager.devices.collectAsState()
+    val isLoading by deviceSyncManager.isLoadingDevices.collectAsState()
+    val devicesError by deviceSyncManager.devicesError.collectAsState()
+    val actionMessage by deviceSyncManager.actionMessage.collectAsState()
+    val isWsConnected by deviceSyncManager.isWsConnected.collectAsState()
+    val busyDeviceIds by deviceSyncManager.busyDeviceIds.collectAsState()
+    val remoteState by deviceSyncManager.remotePlaybackState.collectAsState()
+
+    var deviceToRename by remember { mutableStateOf<ConnectedDeviceItem?>(null) }
+    var renameInput by remember { mutableStateOf("") }
+    var deviceToRevoke by remember { mutableStateOf<ConnectedDeviceItem?>(null) }
+    var showRevokeAllConfirm by remember { mutableStateOf(false) }
+
+    val otherDevices = remember(devices) { devices.filterNot { it.isCurrent } }
+    val hasRemoteActiveTrack = remember(remoteState, devices) {
+        val snap = remoteState
+        snap != null &&
+            snap.trackId.isNotBlank() &&
+            snap.activeDeviceId.isNotBlank() &&
+            devices.any { !it.isCurrent && it.deviceId == snap.activeDeviceId }
+    }
+
+    LaunchedEffect(Unit) {
+        deviceSyncManager.clearActionMessage()
+        deviceSyncManager.refreshDevices(showLoading = devices.isEmpty())
+    }
+
+    if (deviceToRename != null) {
+        val target = deviceToRename!!
+        AlertDialog(
+            onDismissRequest = { deviceToRename = null },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = {
+                Text(
+                    text = if (target.isCurrent) "تغییر نام این دستگاه" else "تغییر نام نمایشی دستگاه",
+                    color = colorScheme.onSurface,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = renameInput,
+                        onValueChange = { if (it.length <= 100) renameInput = it },
+                        singleLine = true,
+                        label = { Text("نام دستگاه") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = if (target.isCurrent) {
+                            "این نام روی سرور همگام و در دستگاه‌های دیگر نمایش داده می‌شود."
+                        } else {
+                            "این نام نمایشی فقط روی این گوشی ذخیره می‌شود."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameInput.trim().isNotEmpty(),
+                    onClick = {
+                        deviceSyncManager.renameDevice(target.deviceId, renameInput)
+                        deviceToRename = null
+                    },
+                ) {
+                    Text("ذخیره", color = accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deviceToRename = null }) {
+                    Text("انصراف", color = colorScheme.onSurfaceVariant)
+                }
+            },
+        )
+    }
+
+    if (deviceToRevoke != null) {
+        val target = deviceToRevoke!!
+        AlertDialog(
+            onDismissRequest = { deviceToRevoke = null },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("قطع و حذف دستگاه", color = colorScheme.onSurface) },
+            text = {
+                Text(
+                    text = "آیا می‌خواهید دستگاه «${target.displayName}» را از حساب خود قطع و حذف کنید؟",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        deviceSyncManager.revokeDevice(target.deviceId)
+                        deviceToRevoke = null
+                    },
+                ) {
+                    Text("قطع دستگاه", color = DangerCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deviceToRevoke = null }) {
+                    Text("انصراف", color = colorScheme.onSurfaceVariant)
+                }
+            },
+        )
+    }
+
+    if (showRevokeAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRevokeAllConfirm = false },
+            containerColor = colorScheme.surfaceContainerHigh,
+            title = { Text("قطع همه دستگاه‌های دیگر", color = colorScheme.onSurface) },
+            text = {
+                Text(
+                    text = "تمام دستگاه‌های دیگر از فهرست دستگاه‌های متصل شما قطع و حذف می‌شوند.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRevokeAllConfirm = false
+                        deviceSyncManager.revokeAllOtherDevices()
+                    },
+                ) {
+                    Text("قطع همه", color = DangerCoral, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRevokeAllConfirm = false }) {
+                    Text("انصراف", color = colorScheme.onSurfaceVariant)
+                }
+            },
+        )
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Sheet Header: title, sync status badge, refresh button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "دستگاه‌های متصل",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (isWsConnected) accent else SaffronAmber),
+                        )
+                        Text(
+                            text = if (isWsConnected) "اتصال زنده برقرار است" else "حالت همگام‌سازی خودکار",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { deviceSyncManager.refreshDevices(showLoading = true) },
+                    enabled = !isLoading,
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = accent,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "بروزرسانی دستگاه‌ها",
+                            tint = colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            if (!actionMessage.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = actionMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurface,
+                    )
+                }
+            }
+
+            if (!devicesError.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(DangerSubtle)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = DangerCoral,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = devicesError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DangerCoral,
+                        )
+                    }
+                    TextButton(
+                        onClick = { deviceSyncManager.refreshDevices(showLoading = true) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("تلاش مجدد", color = colorScheme.onSurface, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+
+            if (isLoading && devices.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            color = accent,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Text(
+                            text = "در حال دریافت دستگاه‌ها...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(devices, key = { _, item -> item.deviceId }) { _, dev ->
+                        val isBusy = busyDeviceIds.contains(dev.deviceId)
+                        val remoteVolState = remember(dev.deviceId, remoteState?.volume) {
+                            mutableFloatStateOf(remoteState?.volume?.coerceIn(0f, 1f) ?: 0.8f)
+                        }
+                        val cardBg = if (dev.isCurrent || dev.isActivePlayback) {
+                            accent.copy(alpha = 0.14f)
+                        } else {
+                            colorScheme.surfaceContainerHigh
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(cardBg)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                // Device icon with online dot
+                                Box(modifier = Modifier.size(44.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (dev.isCurrent || dev.isActivePlayback) accent.copy(alpha = 0.20f)
+                                                else colorScheme.surfaceContainerHighest,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = iconForDeviceKind(dev.iconKind),
+                                            contentDescription = dev.typeLabelFa,
+                                            tint = if (dev.online) accent else colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(colorScheme.surfaceContainerLow)
+                                            .padding(2.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (dev.online) accent else colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                                            ),
+                                    )
+                                }
+
+                                // Name, badge, status & currently playing track subtitle
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = dev.displayName,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                textDirection = TextDirection.Content,
+                                            ),
+                                            color = colorScheme.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (dev.isCurrent) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(colorScheme.primaryContainer)
+                                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                            ) {
+                                                Text(
+                                                    text = "این دستگاه",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colorScheme.onPrimaryContainer,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = buildString {
+                                            append(if (dev.online) "آنلاین" else "آفلاین")
+                                            append(" · ")
+                                            append(dev.typeLabelFa)
+                                            if (dev.isActivePlayback) {
+                                                append(" · فعال")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (dev.online) accent else colorScheme.onSurfaceVariant,
+                                    )
+                                    if (!dev.currentTrackSubtitle.isNullOrBlank()) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MusicNote,
+                                                contentDescription = null,
+                                                tint = colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                text = dev.currentTrackSubtitle,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    textDirection = TextDirection.Content,
+                                                ),
+                                                color = colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Rename & remove actions (48dp touch targets)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            renameInput = dev.displayName
+                                            deviceToRename = dev
+                                        },
+                                        enabled = !isBusy,
+                                        modifier = Modifier.size(48.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "تغییر نام دستگاه",
+                                            tint = colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp),
+                                        )
+                                    }
+                                    if (!dev.isCurrent) {
+                                        IconButton(
+                                            onClick = { deviceToRevoke = dev },
+                                            enabled = !isBusy,
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            if (isBusy) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    color = DangerCoral,
+                                                    strokeWidth = 2.dp,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.LinkOff,
+                                                    contentDescription = "قطع و حذف دستگاه",
+                                                    tint = DangerCoral,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Primary transfer CTA
+                            if (dev.isCurrent && hasRemoteActiveTrack) {
+                                Button(
+                                    onClick = { deviceSyncManager.transferPlaybackHere() },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accent,
+                                        contentColor = contrastOnColor(accent),
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Text("انتقال پخش به اینجا", fontWeight = FontWeight.Bold)
+                                }
+                            } else if (!dev.isCurrent) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        deviceSyncManager.sendRemoteCommandOrTransfer(dev.deviceId, "TRANSFER")
+                                    },
+                                    enabled = !isBusy,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Devices,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = if (dev.online) "انتقال پخش به این دستگاه" else "ارسال پخش (آفلاین)",
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+
+                            // Remote playback controls for online/active remote device (strictly LTR, 48dp targets)
+                            if (!dev.isCurrent && (dev.online || dev.isActivePlayback)) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceEvenly,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            IconButton(
+                                                onClick = {
+                                                    deviceSyncManager.sendRemoteCommandOrTransfer(dev.deviceId, "PREVIOUS")
+                                                },
+                                                modifier = Modifier.size(48.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.SkipPrevious,
+                                                    contentDescription = "قبلی روی دستگاه",
+                                                    tint = colorScheme.onSurface,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val pos = (remoteState?.positionMs ?: 0L) - 10_000L
+                                                    deviceSyncManager.sendRemoteCommandOrTransfer(
+                                                        dev.deviceId,
+                                                        "SEEK",
+                                                        positionMs = pos.coerceAtLeast(0L),
+                                                    )
+                                                },
+                                                modifier = Modifier.size(48.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Replay10,
+                                                    contentDescription = "۱۰ ثانیه عقب",
+                                                    tint = colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val cmd = if (dev.isPlayingRemote) "PAUSE" else "PLAY"
+                                                    deviceSyncManager.sendRemoteCommandOrTransfer(dev.deviceId, cmd)
+                                                },
+                                                modifier = Modifier.size(48.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (dev.isPlayingRemote) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    contentDescription = if (dev.isPlayingRemote) "توقف روی دستگاه" else "پخش روی دستگاه",
+                                                    tint = accent,
+                                                    modifier = Modifier.size(28.dp),
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    val pos = (remoteState?.positionMs ?: 0L) + 10_000L
+                                                    deviceSyncManager.sendRemoteCommandOrTransfer(
+                                                        dev.deviceId,
+                                                        "SEEK",
+                                                        positionMs = pos,
+                                                    )
+                                                },
+                                                modifier = Modifier.size(48.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Forward10,
+                                                    contentDescription = "۱۰ ثانیه جلو",
+                                                    tint = colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = {
+                                                    deviceSyncManager.sendRemoteCommandOrTransfer(dev.deviceId, "NEXT")
+                                                },
+                                                modifier = Modifier.size(48.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.SkipNext,
+                                                    contentDescription = "بعدی روی دستگاه",
+                                                    tint = colorScheme.onSurface,
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                                                contentDescription = "صدای دستگاه مقصد",
+                                                tint = colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Slider(
+                                                value = remoteVolState.floatValue,
+                                                onValueChange = { remoteVolState.floatValue = it },
+                                                onValueChangeFinished = {
+                                                    deviceSyncManager.sendRemoteCommandOrTransfer(
+                                                        dev.deviceId,
+                                                        "SET_VOLUME",
+                                                        volume = remoteVolState.floatValue,
+                                                    )
+                                                },
+                                                colors = SliderDefaults.colors(
+                                                    thumbColor = accent,
+                                                    activeTrackColor = accent,
+                                                    inactiveTrackColor = colorScheme.outlineVariant,
+                                                ),
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (otherDevices.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(colorScheme.surfaceContainer)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "دستگاه دیگری متصل نیست",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "برای انتقال و کنترل پخش، نسخه وب یا گوشی دیگری را با همین حساب باز کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    TextButton(
+                        onClick = { showRevokeAllConfirm = true },
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LinkOff,
+                            contentDescription = null,
+                            tint = DangerCoral,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "قطع همه دستگاه‌های دیگر",
+                            color = DangerCoral,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
