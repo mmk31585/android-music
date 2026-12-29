@@ -636,6 +636,7 @@ fun SearchScreen(
                                             is TopMatch.ArtistMatch -> uiState.loadingTopArtistId == topMatch.artist.id
                                             is TopMatch.TrackMatch -> false
                                         },
+                                        trackCoverFallback = { trackId -> musicRepository.trackCoverFallbackUrl(trackId) },
                                         onPlayTrack = { track -> onPlayTrack(track, results.tracks) },
                                         onPlayArtist = { artist ->
                                             viewModel.playArtistTopTracks(
@@ -706,6 +707,7 @@ fun SearchScreen(
                             items(results.tracks, key = { "tr_${it.id}" }) { track ->
                                 SearchTrackRow(
                                     track = track,
+                                    coverFallbackUrl = musicRepository.trackCoverFallbackUrl(track.id),
                                     isActive = track.id == currentTrackId,
                                     isOfflineCached = offlineTrackSizes.containsKey(track.id),
                                     onPlay = { onPlayTrack(track, results.tracks) },
@@ -756,6 +758,7 @@ fun SearchScreen(
 private fun TopMatchCard(
     match: TopMatch,
     isLoadingArtist: Boolean,
+    trackCoverFallback: (String) -> String?,
     onPlayTrack: (Track) -> Unit,
     onPlayArtist: (Artist) -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -794,6 +797,7 @@ private fun TopMatchCard(
                         shape = CircleShape,
                         iconSize = 28.dp,
                         fallbackIcon = Icons.Rounded.Person,
+                        fallbackLabel = match.artist.name,
                     )
                     Column(
                         modifier = Modifier.weight(1f),
@@ -830,6 +834,8 @@ private fun TopMatchCard(
                         shape = RoundedCornerShape(12.dp),
                         iconSize = 28.dp,
                         fallbackIcon = Icons.Rounded.MusicNote,
+                        fallbackUrl = trackCoverFallback(match.track.id),
+                        fallbackLabel = match.track.title,
                     )
                     Column(
                         modifier = Modifier.weight(1f),
@@ -963,6 +969,7 @@ private fun TopMatchCard(
 @Composable
 private fun SearchTrackRow(
     track: Track,
+    coverFallbackUrl: String?,
     isActive: Boolean,
     onPlay: () -> Unit,
     onAddToQueue: (() -> Unit)?,
@@ -989,6 +996,8 @@ private fun SearchTrackRow(
                 shape = RoundedCornerShape(12.dp),
                 iconSize = 24.dp,
                 fallbackIcon = Icons.Rounded.MusicNote,
+                fallbackUrl = coverFallbackUrl,
+                fallbackLabel = track.title,
             )
             if (isActive) {
                 Box(
@@ -1094,6 +1103,7 @@ private fun SearchArtistRow(
             shape = CircleShape,
             iconSize = 24.dp,
             fallbackIcon = Icons.Rounded.Person,
+            fallbackLabel = artist.name,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1142,6 +1152,7 @@ private fun SearchAlbumRow(
             shape = RoundedCornerShape(12.dp),
             iconSize = 24.dp,
             fallbackIcon = Icons.Rounded.Album,
+            fallbackLabel = album.title,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -1196,6 +1207,7 @@ private fun SearchPlaylistRow(
             shape = RoundedCornerShape(12.dp),
             iconSize = 24.dp,
             fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+            fallbackLabel = playlist.name,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

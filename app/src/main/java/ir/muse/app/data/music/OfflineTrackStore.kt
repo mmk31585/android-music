@@ -51,12 +51,14 @@ class OfflineTrackStore(
     private val minCachedBytes: Long = DEFAULT_MIN_CACHED_BYTES,
     private val maxEntries: Int = MAX_ENTRIES,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val removeCachedTrack: (trackId: String) -> Unit = {},
 ) {
     companion object {
         const val PREFS_NAME = "muse_offline_track_index"
         private const val KEY_ENTRIES = "lru_entries_v1"
         const val MAX_ENTRIES = 100
         const val DEFAULT_MIN_CACHED_BYTES = 32L * 1024L
+        const val MAX_CACHE_BYTES = 250L * 1024L * 1024L
     }
 
     private val lock = Any()
@@ -218,6 +220,23 @@ class OfflineTrackStore(
     }
 
     fun indexedCount(): Int = synchronized(lock) { entries.size }
+
+    /**
+     * Removes a single track from the offline index and notifies the optional
+     * [removeCachedTrack] hook so callers can evict its underlying Media3 cache entry.
+     */
+    fun removeTrack(trackId: String): Boolean {
+        val cleanId = trackId.trim()
+        if (cleanId.isBlank()) return false
+        val removedSnapshot = synchronized(lock) {
+            val removed = entries.remove(cleanId) ?: return false
+            persistLocked()
+            removed to computeSnapshotLocked()
+        }
+        runCatching { removeCachedTrack(cleanId) }
+        publishSnapshot(removedSnapshot.second)
+        return true
+    }
 
     fun clear() {
         synchronized(lock) {

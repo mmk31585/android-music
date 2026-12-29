@@ -537,6 +537,7 @@ private fun MuseAppRoot(
                                 onRequestTrackControlsAccess = onRequestTrackControlsAccess,
                                 hasOverlayAccess = hasOverlayAccess,
                                 onRequestOverlayAccess = onRequestOverlayAccess,
+                                userDisplayName = authedUser?.displayName?.ifBlank { authedUser.username },
                                 onFinish = {
                                     showTour = false
                                     appScope.launch { container.userPreferences.setHasSeenTour(true) }
@@ -623,6 +624,7 @@ private fun MuseAppRoot(
                                             isGuest = isGuest,
                                             userAvatarUrl = authedUser?.avatarUrl,
                                             userDisplayName = authedUser?.displayName?.ifBlank { authedUser.username },
+                                            currentUserId = authedUser?.id,
                                             onSignInClick = { showAuth = true },
                                             onSeeMoreNewReleases = { pushDetail(DetailTarget.NewReleases) },
                                             onSeeMorePopular = { pushDetail(DetailTarget.Popular) },

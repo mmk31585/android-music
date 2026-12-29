@@ -94,4 +94,40 @@ class OfflineTrackStoreTest {
         assertEquals("4.0 MB", formatCachedBytes(4L * 1024L * 1024L))
         assertEquals("512 KB", formatCachedBytes(512L * 1024L))
     }
+
+    @Test
+    fun `removeTrack deletes single cached entry invokes eviction hook and updates totals`() {
+        val cacheBytes = mutableMapOf(
+            "t1" to 4L * 1024L * 1024L,
+            "t2" to 2L * 1024L * 1024L,
+        )
+        val evicted = mutableListOf<String>()
+        val store = OfflineTrackStore(
+            prefs = null,
+            cachedBytesProvider = { cacheBytes[it] ?: 0L },
+            minCachedBytes = 32L * 1024L,
+            removeCachedTrack = { id ->
+                evicted.add(id)
+                cacheBytes.remove(id)
+            },
+        )
+
+        store.recordPlayed(Track(id = "t1", title = "One"))
+        store.recordPlayed(Track(id = "t2", title = "Two"))
+
+        assertEquals(250L * 1024L * 1024L, OfflineTrackStore.MAX_CACHE_BYTES)
+        assertEquals(6L * 1024L * 1024L, store.getTotalCachedBytes())
+
+        assertFalse(store.removeTrack("   "))
+        assertFalse(store.removeTrack("missing"))
+        assertTrue(store.removeTrack("t1"))
+
+        assertEquals(listOf("t1"), evicted)
+        assertEquals(listOf("t2"), store.offlineTracks.value.map { it.id })
+        assertEquals(2L * 1024L * 1024L, store.getTotalCachedBytes())
+        assertEquals(0L, store.getCachedBytes("t1"))
+        assertFalse(store.cachedBytesByTrack.value.containsKey("t1"))
+        assertFalse(store.isTrackCached("t1"))
+        assertTrue(store.refresh().map { it.id } == listOf("t2"))
+    }
 }

@@ -5,6 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonNames
 import retrofit2.http.GET
+import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -42,12 +43,14 @@ data class MarkReadResponse(
 )
 
 interface NotificationApi {
+    @Headers("Cache-Control: no-cache")
     @GET("notifications")
     suspend fun listNotifications(
         @Query("limit") limit: Int = 20,
         @Query("offset") offset: Int = 0,
     ): NotificationListResponse
 
+    @Headers("Cache-Control: no-cache")
     @GET("notifications/unread-count")
     suspend fun unreadCount(): UnreadCountResponse
 

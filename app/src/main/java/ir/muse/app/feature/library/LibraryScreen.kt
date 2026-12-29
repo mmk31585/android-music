@@ -54,10 +54,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import androidx.media3.common.util.UnstableApi
+import ir.muse.app.MuseApplication
 import ir.muse.app.core.designsystem.MuseAddToPlaylistDialog
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
@@ -70,6 +74,7 @@ import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.data.music.OfflineTrackStore
 import ir.muse.app.data.music.formatCachedBytes
 import ir.muse.app.domain.model.Album
 import ir.muse.app.domain.model.Artist
@@ -109,6 +114,7 @@ fun LibraryScreen(
     isOnline: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val likedIds by musicRepository.likedTrackIds.collectAsState()
     val offlineTracks by musicRepository.offlineTracks.collectAsState()
@@ -439,6 +445,12 @@ fun LibraryScreen(
                                                 likedIds = likedIds,
                                                 onPlayTrack = onPlayTrack,
                                                 onToggleLike = { t -> scope.launch { musicRepository.toggleLikeTrack(t) } },
+                                                onRemoveTrack = { t ->
+                                                    scope.launch(Dispatchers.IO) {
+                                                        evictMedia3CachedTrack(context, t.id)
+                                                        musicRepository.removeOfflineTrack(t.id)
+                                                    }
+                                                },
                                                 onMoreClick = { t -> actionTrack = t },
                                             )
                                         }
@@ -786,6 +798,16 @@ fun LibraryScreen(
     }
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
+private fun evictMedia3CachedTrack(context: Context, trackId: String) {
+    runCatching {
+        (context.applicationContext as? MuseApplication)
+            ?.container
+            ?.audioCache
+            ?.removeResource(trackId)
+    }
+}
+
 @Composable
 private fun OfflinePlaylistRow(
     count: Int,
@@ -830,6 +852,8 @@ private fun OfflinePlaylistRow(
                 if (totalBytes > 0L) {
                     append(" • ")
                     append(formatCachedBytes(totalBytes))
+                    append(" / ")
+                    append(formatCachedBytes(OfflineTrackStore.MAX_CACHE_BYTES))
                 }
             }
             Text(

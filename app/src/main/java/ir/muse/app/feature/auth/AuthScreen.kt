@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -233,7 +234,7 @@ fun AuthScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("ورود به میوز", style = MaterialTheme.typography.headlineSmall)
                                 Text(
-                                    "با گوگل یا شماره موبایل وارد شو.",
+                                    "با گوگل یا شماره موبایل، چند ثانیه‌ای وارد شو.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant,
                                 )
@@ -361,7 +362,7 @@ fun AuthScreen(
                             if (onContinueAsGuest != null) {
                                 TextButton(
                                     onClick = onContinueAsGuest,
-                                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 ) {
                                     Text(
                                         text = "ادامه به عنوان مهمان",
@@ -480,7 +481,14 @@ fun AuthScreen(
                         }
 
                         AuthStep.PROFILE -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text("ساخت پروفایل", style = MaterialTheme.typography.headlineSmall)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("ساخت پروفایل", style = MaterialTheme.typography.headlineSmall)
+                                Text(
+                                    "اسمت رو بزن و یه آواتار قشنگ انتخاب کن.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                )
+                            }
                             NamedAvatarPicker(
                                 selectedUrl = selectedAvatarUrl,
                                 onSelect = { selectedAvatarUrl = it },

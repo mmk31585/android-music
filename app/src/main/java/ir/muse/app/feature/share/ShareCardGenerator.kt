@@ -130,9 +130,61 @@ object ShareCardGenerator {
 
     fun trackShareUrl(track: Track): String = buildTrackShareUrl(SHARE_WEB_BASE, track.id)
 
-    private val RTL_REGEX = Regex("[\\u0600-\\u06FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
+    private val RTL_CHAR_REGEX = Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
+    private val LTR_CHAR_REGEX = Regex("[A-Za-z]")
 
-    fun isRtlText(text: String): Boolean = RTL_REGEX.containsMatchIn(text)
+    /**
+     * Counts RTL vs LTR characters (matching frontend `detectTextDirection`).
+     * Falls back to `true` (RTL) for neutral/empty strings in this Persian-first app.
+     */
+    fun isRtlText(text: String): Boolean {
+        val cleaned = text.trim()
+        if (cleaned.isEmpty()) return true
+        val rtlCount = RTL_CHAR_REGEX.findAll(cleaned).count()
+        val ltrCount = LTR_CHAR_REGEX.findAll(cleaned).count()
+        if (rtlCount == 0 && ltrCount > 0) return false
+        if (ltrCount == 0 && rtlCount > 0) return true
+        if (rtlCount == 0 && ltrCount == 0) return true
+        return rtlCount >= ltrCount
+    }
+
+    internal data class LyricCardMetrics(
+        val innerPad: Float,
+        val miniArt: Float,
+        val verticalGap: Float,
+        val quoteGap: Float,
+        val waveformReserve: Float,
+        val footerReserve: Float,
+        val minHeight: Float,
+    )
+
+    internal fun computeLyricCardMetrics(
+        lineCount: Int,
+        includeWaveform: Boolean,
+        compactPadding: Boolean,
+    ): LyricCardMetrics {
+        val singleLine = lineCount <= 1
+        return when {
+            singleLine -> LyricCardMetrics(
+                innerPad = if (compactPadding) 40f else 50f,
+                miniArt = if (compactPadding) 108f else 120f,
+                verticalGap = if (compactPadding) 28f else 38f,
+                quoteGap = 14f,
+                waveformReserve = if (includeWaveform) 96f else 0f,
+                footerReserve = if (compactPadding) 88f else 104f,
+                minHeight = if (compactPadding) 380f else 430f,
+            )
+            else -> LyricCardMetrics(
+                innerPad = if (compactPadding) 46f else 60f,
+                miniArt = if (compactPadding) 112f else 128f,
+                verticalGap = if (compactPadding) 34f else 50f,
+                quoteGap = 18f,
+                waveformReserve = if (includeWaveform) 112f else 0f,
+                footerReserve = if (compactPadding) 96f else 116f,
+                minHeight = 480f,
+            )
+        }
+    }
 
     fun shareText(track: Track, lyricQuote: String? = null): String = buildString {
         if (!lyricQuote.isNullOrBlank()) {
@@ -315,21 +367,26 @@ object ShareCardGenerator {
         // Dynamically size the card height when lyrics are included so 1-line quotes
         // never leave awkward empty space inside the card.
         val cardMarginX = 76f
-        val innerPad = if (compactPadding) 46f else 64f
         val quoteLines = lyricQuote
             ?.split('\n')
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
             .orEmpty()
         val hasQuote = quoteLines.isNotEmpty()
+        val metrics = computeLyricCardMetrics(
+            lineCount = quoteLines.size,
+            includeWaveform = includeWaveform,
+            compactPadding = compactPadding,
+        )
+        val innerPad = if (hasQuote) metrics.innerPad else if (compactPadding) 46f else 64f
 
         val quoteWidth = (w - cardMarginX * 2 - innerPad * 2).toInt()
         val quoteFontSize = when {
             !hasQuote -> 50f
-            quoteLines.size == 1 && lyricQuote!!.length <= 42 -> 60f
+            quoteLines.size == 1 && lyricQuote!!.length <= 42 -> 56f
             lyricQuote!!.length > 130 || quoteLines.size >= 5 -> 38f
             lyricQuote.length > 90 || quoteLines.size >= 4 -> 42f
-            else -> 50f
+            else -> 48f
         }
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = theme.textPrimary
@@ -338,29 +395,34 @@ object ShareCardGenerator {
         }
         val quoteLayouts = quoteLines.map { line ->
             val rtl = isRtlText(line)
+            // In StaticLayout, ALIGN_NORMAL aligns to the paragraph's reading start:
+            // RIGHT for RTL paragraphs and LEFT for LTR paragraphs.
             StaticLayout.Builder.obtain(line, 0, line.length, quotePaint, quoteWidth)
-                .setAlignment(if (rtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setTextDirection(if (rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
-                .setLineSpacing(10f, 1.15f)
+                .setLineSpacing(8f, 1.15f)
                 .setMaxLines(3)
                 .build()
         }
-        val quoteGap = 20f
+        val quoteGap = metrics.quoteGap
         val totalQuoteHeight = if (quoteLayouts.isEmpty()) 0f else {
             quoteLayouts.sumOf { it.height }.toFloat() + quoteGap * (quoteLayouts.size - 1)
         }
 
         val maxCardTop = if (format == ShareCardFormat.STORY) 210f else if (format == ShareCardFormat.SQUARE) 72f else 96f
         val maxCardBottom = h - maxCardTop
-        val waveformReserve = if (includeWaveform) 120f else 0f
-        val footerReserve = 120f
-        val verticalGap = if (compactPadding) 36f else 58f
         val cardTop: Float
         val cardBottom: Float
         if (hasQuote) {
-            val miniArt = if (compactPadding) 112f else 132f
-            val desiredHeight = (innerPad + miniArt + verticalGap + totalQuoteHeight + verticalGap + waveformReserve + footerReserve)
-                .coerceIn(500f, maxCardBottom - maxCardTop)
+            val desiredHeight = (
+                metrics.innerPad +
+                    metrics.miniArt +
+                    metrics.verticalGap +
+                    totalQuoteHeight +
+                    metrics.verticalGap +
+                    metrics.waveformReserve +
+                    metrics.footerReserve
+                ).coerceIn(metrics.minHeight, maxCardBottom - maxCardTop)
             cardTop = (h - desiredHeight) / 2f
             cardBottom = cardTop + desiredHeight
         } else {
@@ -435,7 +497,7 @@ object ShareCardGenerator {
         } else {
             // Compact Spotify-style header: mini cover + title + artist (auto BiDi)
             val headerRtl = isRtlText(quoteLines.first())
-            val miniArt = 132f
+            val miniArt = metrics.miniArt
             val artRect = if (headerRtl) {
                 RectF(cardRect.right - innerPad - miniArt, cursorY, cardRect.right - innerPad, cursorY + miniArt)
             } else {
@@ -454,12 +516,12 @@ object ShareCardGenerator {
             val titleLayout = StaticLayout.Builder.obtain(
                 track.title, 0, track.title.length, titlePaint, metaWidth,
             )
-                .setAlignment(if (headerRtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+                .setAlignment(if (headerRtl == titleRtl) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_OPPOSITE)
                 .setTextDirection(if (titleRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
                 .setMaxLines(1)
                 .build()
             canvas.save()
-            canvas.translate(metaLeft, cursorY + 18f)
+            canvas.translate(metaLeft, cursorY + (miniArt * 0.14f))
             titleLayout.draw(canvas)
             canvas.restore()
 
@@ -472,16 +534,16 @@ object ShareCardGenerator {
             val artistLayout = StaticLayout.Builder.obtain(
                 artistText, 0, artistText.length, artistPaint, metaWidth,
             )
-                .setAlignment(if (headerRtl) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL)
+                .setAlignment(if (headerRtl == artistRtl) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_OPPOSITE)
                 .setTextDirection(if (artistRtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR)
                 .setMaxLines(1)
                 .build()
             canvas.save()
-            canvas.translate(metaLeft, cursorY + 74f)
+            canvas.translate(metaLeft, cursorY + (miniArt * 0.56f))
             artistLayout.draw(canvas)
             canvas.restore()
 
-            cursorY += miniArt + 58f
+            cursorY += miniArt + metrics.verticalGap
 
             // Featured lyric quote block — each line uses its own BiDi direction (EN LTR / FA RTL)
             var ly = cursorY
@@ -497,8 +559,9 @@ object ShareCardGenerator {
 
         // Optional SoundCloud-style waveform strip
         if (includeWaveform) {
-            val waveTop = cardBottom - 178f
-            val waveHeight = 64f
+            val footerReserve = if (hasQuote) metrics.footerReserve else 120f
+            val waveHeight = if (hasQuote && quoteLines.size == 1) 52f else 64f
+            val waveTop = cardBottom - footerReserve - waveHeight - 8f
             val barCount = 42
             val waveLeft = cardRect.left + innerPad
             val waveWidth = cardRect.width() - innerPad * 2
@@ -522,7 +585,13 @@ object ShareCardGenerator {
         }
 
         // Crisp MUSE brand footer
-        val footerY = cardBottom - 62f
+        val footerY = if (hasQuote && quoteLines.size == 1 && compactPadding) {
+            cardBottom - 40f
+        } else if (hasQuote && quoteLines.size == 1) {
+            cardBottom - 48f
+        } else {
+            cardBottom - 62f
+        }
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = effectiveAccent
             textSize = 34f

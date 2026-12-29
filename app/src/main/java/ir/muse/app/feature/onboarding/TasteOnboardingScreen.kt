@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -71,6 +72,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -238,33 +241,44 @@ fun TasteOnboardingScreen(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TasteStep.entries.forEach { entry ->
-                        val active = entry == step
-                        val width by animateDpAsState(
-                            targetValue = if (active) 28.dp else 10.dp,
-                            animationSpec = tween(220, easing = FastOutSlowInEasing),
-                            label = "stepPillWidth",
-                        )
-                        Box(
-                            modifier = Modifier
-                                .height(5.dp)
-                                .size(width = width, height = 5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (active || entry.ordinal < step.ordinal) {
-                                        colorScheme.primary
-                                    } else {
-                                        colorScheme.outlineVariant
-                                    },
-                                ),
-                        )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TasteStep.entries.forEach { entry ->
+                            val active = entry == step
+                            val width by animateDpAsState(
+                                targetValue = if (active) 28.dp else 10.dp,
+                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                label = "stepPillWidth",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(5.dp)
+                                    .size(width = width, height = 5.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (active || entry.ordinal < step.ordinal) {
+                                            colorScheme.primary
+                                        } else {
+                                            colorScheme.outlineVariant
+                                        },
+                                    ),
+                            )
+                        }
                     }
+                    Text(
+                        text = "قدم ${step.ordinal + 1} از ${TasteStep.entries.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 TextButton(
                     onClick = { skipAndFinish() },
                     enabled = !isSubmitting,
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = "رد کردن",
@@ -302,14 +316,14 @@ fun TasteOnboardingScreen(
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Text(
-                                text = "دریافت فهرست سبک‌ها و هنرمندان ناموفق بود",
+                                text = "الان لیست سبک‌ها و هنرمندا نیومد",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colorScheme.onSurface,
                                 textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "می‌توانی دوباره تلاش کنی یا فعلاً از این مرحله عبور کنی.",
+                                text = "یه بار دیگه امتحان کن یا فعلاً رد شو و بعداً تنظیمش کن.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
@@ -317,6 +331,7 @@ fun TasteOnboardingScreen(
                             Spacer(Modifier.height(18.dp))
                             TextButton(
                                 onClick = { scope.launch { loadCatalog() } },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
@@ -347,14 +362,14 @@ fun TasteOnboardingScreen(
                                         .padding(horizontal = 20.dp, vertical = 8.dp),
                                 ) {
                                     Text(
-                                        text = "چه سبک‌هایی دوست داری؟",
+                                        text = "چه سبک‌هایی به دلت می‌شینه؟",
                                         style = MaterialTheme.typography.headlineSmall,
                                         color = colorScheme.onSurface,
                                         fontWeight = FontWeight.ExtraBold,
                                     )
                                     Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = "سبک‌های مورد علاقه‌ات را انتخاب کن تا پیشنهادهای صفحه خانه دقیق‌تر شوند.",
+                                        text = "چند تا رو انتخاب کن تا صفحه خانه‌ات دقیقاً همون چیزی باشه که می‌خوای.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colorScheme.onSurfaceVariant,
                                     )
@@ -362,7 +377,7 @@ fun TasteOnboardingScreen(
 
                                     if (genres.isEmpty()) {
                                         Text(
-                                            text = "در حال حاضر سبکی ثبت نشده است. می‌توانی به مرحله بعد بروی.",
+                                            text = "فعلاً سبکی اینجا نیست؛ می‌تونی مستقیم بری مرحله بعد.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colorScheme.onSurfaceVariant,
                                         )
@@ -402,10 +417,12 @@ fun TasteOnboardingScreen(
                                                 )
                                                 Row(
                                                     modifier = Modifier
+                                                        .heightIn(min = 48.dp)
                                                         .graphicsLayer {
                                                             scaleX = chipScale
                                                             scaleY = chipScale
                                                         }
+                                                        .semantics { selected = isSelected }
                                                         .clip(RoundedCornerShape(16.dp))
                                                         .background(chipBg)
                                                         .border(
@@ -457,14 +474,14 @@ fun TasteOnboardingScreen(
                                 ) {
                                     Spacer(Modifier.height(8.dp))
                                     Text(
-                                        text = "هنرمندان محبوبت کی‌ها هستن؟",
+                                        text = "کی‌ها رو بیشتر گوش می‌دی؟",
                                         style = MaterialTheme.typography.headlineSmall,
                                         color = colorScheme.onSurface,
                                         fontWeight = FontWeight.ExtraBold,
                                     )
                                     Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = "چند هنرمند انتخاب کن تا سلیقه موسیقی‌ات ساخته شود.",
+                                        text = "هنرمندای محبوبت رو بزن تا بهتر سلیقه‌ات رو بشناسیم.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colorScheme.onSurfaceVariant,
                                     )
@@ -472,7 +489,7 @@ fun TasteOnboardingScreen(
 
                                     if (artists.isEmpty()) {
                                         Text(
-                                            text = "در حال حاضر هنرمندی ثبت نشده است. می‌توانی مستقیم وارد برنامه شوی.",
+                                            text = "فعلاً هنرمندی ثبت نشده؛ مستقیم وارد میوز شو و گوش بده.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colorScheme.onSurfaceVariant,
                                         )
@@ -490,8 +507,10 @@ fun TasteOnboardingScreen(
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
+                                                        .semantics { selected = isSelected }
                                                         .clip(RoundedCornerShape(16.dp))
                                                         .clickable {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             selectedArtistIds = if (isSelected) {
                                                                 selectedArtistIds - artist.id
                                                             } else {
@@ -579,11 +598,11 @@ fun TasteOnboardingScreen(
             // Bottom anchored action button
             val primaryLabel = when {
                 step == TasteStep.GENRES && selectedGenreIds.isNotEmpty() ->
-                    "ادامه (${selectedGenreIds.size} انتخاب)"
+                    "ادامه (${selectedGenreIds.size} سبک)"
                 step == TasteStep.GENRES -> "ادامه"
                 selectedArtistIds.isNotEmpty() ->
-                    "شروع شنیدن (${selectedArtistIds.size} انتخاب)"
-                else -> "شروع شنیدن"
+                    "بزن بریم (${selectedArtistIds.size} هنرمند)"
+                else -> "بزن بریم"
             }
 
             Box(

@@ -6,16 +6,23 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,24 +35,31 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +68,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,9 +80,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ir.muse.app.core.designsystem.MuseAddToPlaylistDialog
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseAvatarImage
@@ -138,11 +159,42 @@ private fun defaultSectionTitleFa(section: HomeFeedSection): String {
     }
 }
 
-private fun greetingForNow(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-    in 5..11 -> "صبح بخیر"
-    in 12..16 -> "ظهر بخیر"
-    in 17..20 -> "عصر بخیر"
-    else -> "شب بخیر"
+internal fun formatNotificationBadgeCount(count: Int): String? = when {
+    count <= 0 -> null
+    count > 99 -> "99+"
+    else -> count.toString()
+}
+
+internal data class HomeGreeting(
+    val headline: String,
+    val subtitle: String,
+)
+
+internal fun buildHomeGreeting(
+    hourOfDay: Int,
+    displayName: String? = null,
+    isGuest: Boolean = false,
+): HomeGreeting {
+    val normalizedHour = ((hourOfDay % 24) + 24) % 24
+    val base = when (normalizedHour) {
+        in 5..11 -> "صبح بخیر"
+        in 12..16 -> "ظهر بخیر"
+        in 17..20 -> "عصر بخیر"
+        else -> "شب بخیر"
+    }
+    val subtitle = when (normalizedHour) {
+        in 5..11 -> if (isGuest) "یه شروع خوب با آهنگای تازه" else "یه شروع آروم و دلنشین برای امروزت"
+        in 12..16 -> if (isGuest) "چه حس‌وحالی به کارت میاد؟" else "وسط روزتو با یه موسیقی خوب بساز"
+        in 17..20 -> if (isGuest) "وقتِ استراحت و شنیدن آهنگای محبوبته" else "وقتِ استراحته، پلی کن و نفس بکش"
+        else -> if (isGuest) "آهنگای نرم و شبانه آماده پخشه" else "یه پلی‌لیست شبانه و آروم منتظرته"
+    }
+    val cleanName = if (isGuest) {
+        null
+    } else {
+        displayName?.trim()?.removePrefix("@")?.trim()?.takeIf { it.isNotBlank() }
+    }
+    val headline = if (cleanName != null) "$base، $cleanName" else base
+    return HomeGreeting(headline = headline, subtitle = subtitle)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -155,6 +207,7 @@ fun HomeScreen(
     isGuest: Boolean = false,
     userAvatarUrl: String? = null,
     userDisplayName: String? = null,
+    currentUserId: String? = null,
     onSignInClick: () -> Unit = onOpenProfile,
     onSeeMoreNewReleases: () -> Unit = {},
     onSeeMorePopular: () -> Unit = {},
@@ -187,27 +240,64 @@ fun HomeScreen(
     var notificationsError by remember { mutableStateOf<String?>(null) }
     var notificationsReloadKey by remember { mutableIntStateOf(0) }
     var unreadCount by remember { mutableIntStateOf(0) }
+    var markingReadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var markingAllRead by remember { mutableStateOf(false) }
+    var lifecycleResumeTick by remember { mutableIntStateOf(0) }
+    var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     var selectedMoodKey by remember { mutableStateOf<String?>(null) }
     val colorScheme = MaterialTheme.colorScheme
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val homeGreeting = remember(currentHour, userDisplayName, isGuest) {
+        buildHomeGreeting(
+            hourOfDay = currentHour,
+            displayName = userDisplayName,
+            isGuest = isGuest,
+        )
+    }
 
-    LaunchedEffect(notificationApi, isGuest, reloadKey) {
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                lifecycleResumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(notificationApi, isGuest, currentUserId) {
+        notifications = emptyList()
+        notificationsError = null
+        unreadCount = 0
+        markingReadIds = emptySet()
+        markingAllRead = false
         if (notificationApi == null || isGuest) {
-            notifications = emptyList()
-            unreadCount = 0
+            showNotifications = false
+        }
+    }
+
+    LaunchedEffect(notificationApi, isGuest, currentUserId, reloadKey, lifecycleResumeTick, isOnline) {
+        if (notificationApi == null || isGuest || !isOnline) {
             return@LaunchedEffect
         }
-        runCatching { notificationApi.unreadCount().unreadCount }
-            .onSuccess { unreadCount = it }
+        runCatching { notificationApi.unreadCount().unreadCount.coerceAtLeast(0) }
+            .onSuccess { count ->
+                if (markingReadIds.isEmpty() && !markingAllRead) {
+                    unreadCount = count
+                }
+            }
     }
 
     if (showNotifications && notificationApi != null) {
-        LaunchedEffect(showNotifications, notificationsReloadKey) {
+        LaunchedEffect(showNotifications, notificationsReloadKey, currentUserId) {
             notificationsLoading = true
             notificationsError = null
-            runCatching { notificationApi.listNotifications(limit = 30) }
+            runCatching { notificationApi.listNotifications(limit = 50) }
                 .onSuccess { res ->
                     notifications = res.notifications
-                    unreadCount = res.unreadCount
+                    unreadCount = res.unreadCount.coerceAtLeast(0)
                 }
                 .onFailure {
                     notificationsError = it.message ?: "خطا در دریافت اعلان‌ها"
@@ -221,6 +311,7 @@ fun HomeScreen(
             unreadCount = unreadCount,
             loading = notificationsLoading,
             error = notificationsError,
+            markingAllRead = markingAllRead,
             onDismiss = { showNotifications = false },
             onRetry = { notificationsReloadKey++ },
             onOpenProfile = {
@@ -228,22 +319,49 @@ fun HomeScreen(
                 onOpenProfile()
             },
             onMarkAllRead = {
+                if (markingAllRead || (unreadCount == 0 && notifications.none { !it.isRead })) {
+                    return@NotificationsSheet
+                }
+                val previousNotifications = notifications
+                val previousUnread = unreadCount
+                markingAllRead = true
+                notificationsError = null
+                unreadCount = 0
+                notifications = notifications.map { it.copy(isRead = true) }
                 scope.launch {
                     runCatching { notificationApi.markAllAsRead() }
-                        .onSuccess {
-                            unreadCount = 0
-                            notifications = notifications.map { it.copy(isRead = true) }
+                        .onFailure { err ->
+                            notifications = previousNotifications
+                            unreadCount = previousUnread
+                            notificationsError = err.message ?: "خطا در علامت‌گذاری اعلان‌ها"
                         }
+                    markingAllRead = false
                 }
             },
             onNotificationClick = { item ->
-                if (!item.isRead && item.id.isNotBlank()) {
+                if (!item.isRead && item.id.isNotBlank() && item.id !in markingReadIds) {
+                    val targetId = item.id
+                    markingReadIds = markingReadIds + targetId
+                    notificationsError = null
                     notifications = notifications.map {
-                        if (it.id == item.id) it.copy(isRead = true) else it
+                        if (it.id == targetId) it.copy(isRead = true) else it
                     }
                     unreadCount = (unreadCount - 1).coerceAtLeast(0)
                     scope.launch {
-                        runCatching { notificationApi.markAsRead(item.id) }
+                        runCatching { notificationApi.markAsRead(targetId) }
+                            .onFailure {
+                                if (!markingAllRead) {
+                                    notifications = notifications.map {
+                                        if (it.id == targetId) it.copy(isRead = false) else it
+                                    }
+                                    unreadCount = unreadCount + 1
+                                }
+                            }
+                        markingReadIds = markingReadIds - targetId
+                        if (markingReadIds.isEmpty() && !markingAllRead && isOnline) {
+                            runCatching { notificationApi.unreadCount().unreadCount.coerceAtLeast(0) }
+                                .onSuccess { serverCount -> unreadCount = serverCount }
+                        }
                     }
                 }
                 val entityType = item.entityType?.lowercase().orEmpty()
@@ -374,11 +492,18 @@ fun HomeScreen(
                     ),
                 ),
             ),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 168.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 176.dp + navBarBottomPadding),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         // Top App Header
         item {
+            val badgeText = if (!isGuest) formatNotificationBadgeCount(unreadCount) else null
+            val avatarActionDesc = when {
+                isGuest -> "ورود به حساب"
+                unreadCount > 0 -> "پروفایل و اعلان‌ها، $unreadCount اعلان خوانده‌نشده"
+                else -> "پروفایل و اعلان‌ها"
+            }
+            val avatarInteraction = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -387,30 +512,44 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    MuseBrandMark(size = 40.dp, cornerRadius = 12.dp)
-                    Column {
+                    MuseBrandMark(size = 42.dp, cornerRadius = 13.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
-                            text = greetingForNow(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            text = "میوز",
-                            style = MaterialTheme.typography.titleLarge,
+                            text = homeGreeting.headline,
+                            style = MaterialTheme.typography.titleMedium,
                             color = colorScheme.onBackground,
                             fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = homeGreeting.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
+                Spacer(Modifier.width(12.dp))
+                // Outer touch target is intentionally NOT clipped so the unread badge never clips.
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable {
+                        .semantics { contentDescription = avatarActionDesc }
+                        .clickable(
+                            interactionSource = avatarInteraction,
+                            indication = ripple(bounded = false, radius = 24.dp),
+                            role = Role.Button,
+                            onClickLabel = avatarActionDesc,
+                        ) {
                             if (!isGuest && notificationApi != null) {
                                 showNotifications = true
                             } else {
@@ -421,12 +560,12 @@ fun HomeScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(42.dp)
                             .clip(CircleShape)
                             .background(colorScheme.surfaceContainerHigh)
                             .border(
-                                width = if (!isGuest && unreadCount > 0) 2.dp else 1.dp,
-                                color = if (!isGuest && unreadCount > 0) colorScheme.primary else colorScheme.outlineVariant,
+                                width = if (badgeText != null) 2.dp else 1.dp,
+                                color = if (badgeText != null) colorScheme.primary else colorScheme.outlineVariant,
                                 shape = CircleShape,
                             ),
                         contentAlignment = Alignment.Center,
@@ -435,32 +574,41 @@ fun HomeScreen(
                             MuseAvatarImage(
                                 url = userAvatarUrl,
                                 displayName = userDisplayName,
-                                contentDescription = userDisplayName ?: "پروفایل و اعلان‌ها",
+                                contentDescription = null,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
                             Icon(
-                                Icons.Rounded.Person,
-                                contentDescription = if (isGuest) "ورود" else "پروفایل و اعلان‌ها",
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
                                 tint = colorScheme.onBackground,
                             )
                         }
                     }
-                    if (!isGuest && unreadCount > 0) {
+                    if (badgeText != null) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .background(SaffronAmber)
-                                .border(1.5.dp, colorScheme.background, CircleShape),
+                                .offset(x = 2.dp, y = (-2).dp)
+                                .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                                .background(SaffronAmber, CircleShape)
+                                .border(2.dp, colorScheme.background, CircleShape)
+                                .padding(
+                                    horizontal = if (badgeText.length > 1) 6.dp else 4.dp,
+                                    vertical = 2.dp,
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = if (unreadCount > 9) "9+" else unreadCount.toString(),
-                                style = MaterialTheme.typography.labelSmall,
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                ),
                                 color = colorScheme.onSecondary,
-                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -993,7 +1141,7 @@ fun HomeScreen(
                                 containerColor = colorScheme.primary,
                                 contentColor = colorScheme.onPrimary,
                             ),
-                            modifier = Modifier.fillMaxWidth().height(44.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         ) {
                             Text("ورود / ثبت‌نام", style = MaterialTheme.typography.labelLarge)
                         }
@@ -1201,6 +1349,11 @@ private fun SpotlightHeroCard(
     }
 }
 
+private enum class NotificationFilter {
+    ALL,
+    UNREAD,
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotificationsSheet(
@@ -1210,6 +1363,7 @@ private fun NotificationsSheet(
     unreadCount: Int,
     loading: Boolean,
     error: String?,
+    markingAllRead: Boolean,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -1217,13 +1371,27 @@ private fun NotificationsSheet(
     onNotificationClick: (NotificationItem) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    var selectedFilter by remember { mutableStateOf(NotificationFilter.ALL) }
+    val filteredNotifications = remember(notifications, selectedFilter) {
+        if (selectedFilter == NotificationFilter.UNREAD) {
+            notifications.filter { !it.isRead }
+        } else {
+            notifications
+        }
+    }
+    val hasUnread = unreadCount > 0 || notifications.any { !it.isRead }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colorScheme.surfaceContainer,
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(color = colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
+        },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1281,11 +1449,19 @@ private fun NotificationsSheet(
                         )
                     }
                 }
-                if (unreadCount > 0) {
+                if (hasUnread) {
                     TextButton(
                         onClick = onMarkAllRead,
+                        enabled = !markingAllRead,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DoneAll,
+                            contentDescription = null,
+                            tint = colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = "همه خوانده شد",
                             style = MaterialTheme.typography.labelLarge,
@@ -1311,12 +1487,103 @@ private fun NotificationsSheet(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(colorScheme.primaryContainer)
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
                         Text(
                             text = "$unreadCount خوانده‌نشده",
                             style = MaterialTheme.typography.labelSmall,
                             color = colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            // Filter chips: همه / خوانده‌نشده
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val allSelected = selectedFilter == NotificationFilter.ALL
+                val unreadSelected = selectedFilter == NotificationFilter.UNREAD
+                val chipColors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colorScheme.primaryContainer,
+                    selectedLabelColor = colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = colorScheme.onPrimaryContainer,
+                    containerColor = colorScheme.surfaceContainerHigh,
+                    labelColor = colorScheme.onSurfaceVariant,
+                )
+                FilterChip(
+                    selected = allSelected,
+                    onClick = { selectedFilter = NotificationFilter.ALL },
+                    label = {
+                        Text(
+                            text = if (notifications.isNotEmpty()) "همه (${notifications.size})" else "همه",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                    leadingIcon = if (allSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else null,
+                    shape = CircleShape,
+                    colors = chipColors,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+                FilterChip(
+                    selected = unreadSelected,
+                    onClick = { selectedFilter = NotificationFilter.UNREAD },
+                    label = {
+                        Text(
+                            text = if (unreadCount > 0) "خوانده‌نشده ($unreadCount)" else "خوانده‌نشده",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                    leadingIcon = if (unreadSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    } else null,
+                    shape = CircleShape,
+                    colors = chipColors,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+            if (error != null && notifications.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colorScheme.errorContainer)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onErrorContainer,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = "تلاش مجدد",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onErrorContainer,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -1347,7 +1614,15 @@ private fun NotificationsSheet(
                 notifications.isEmpty() -> {
                     MuseEmptyState(
                         title = "فعلاً اعلانی ندارید",
-                        subtitle = "انتشار آهنگ جدید، دنبال‌شدن و پلی‌لیست‌های اشتراکی اینجا نمایش داده می‌شوند",
+                        subtitle = "آهنگ‌های جدید هنرمندان محبوبت، پلی‌لیست‌های اشتراکی و خبرهای مهم اینجا میان.",
+                    )
+                }
+                filteredNotifications.isEmpty() -> {
+                    MuseEmptyState(
+                        title = "همه اعلان‌ها خوانده شده‌اند",
+                        subtitle = "هیچ اعلان خوانده‌نشده‌ای باقی نمونده.",
+                        actionLabel = "مشاهده همه",
+                        onAction = { selectedFilter = NotificationFilter.ALL },
                     )
                 }
                 else -> {
@@ -1358,7 +1633,7 @@ private fun NotificationsSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
-                        items(notifications, key = { "notif_${it.id}_${it.createdAt}" }) { item ->
+                        items(filteredNotifications, key = { "notif_${it.id}_${it.createdAt}" }) { item ->
                             NotificationCard(
                                 item = item,
                                 onClick = { onNotificationClick(item) },
@@ -1378,10 +1653,15 @@ private fun NotificationCard(
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val kind = (item.entityType ?: item.type).lowercase()
+    val kind = "${item.entityType.orEmpty()} ${item.type}".lowercase()
     val (icon, iconTint, iconBg) = when {
-        kind.contains("track") || kind.contains("release") || kind.contains("album") -> Triple(
+        kind.contains("album") -> Triple(
             Icons.Rounded.Album,
+            colorScheme.onPrimaryContainer,
+            colorScheme.primaryContainer,
+        )
+        kind.contains("track") || kind.contains("release") -> Triple(
+            Icons.Rounded.MusicNote,
             colorScheme.onPrimaryContainer,
             colorScheme.primaryContainer,
         )
@@ -1395,7 +1675,7 @@ private fun NotificationCard(
             colorScheme.onPrimaryContainer,
             colorScheme.primaryContainer,
         )
-        kind.contains("subscription") -> Triple(
+        kind.contains("subscription") || kind.contains("welcome") -> Triple(
             Icons.Rounded.AutoAwesome,
             colorScheme.onSecondaryContainer,
             colorScheme.secondaryContainer,

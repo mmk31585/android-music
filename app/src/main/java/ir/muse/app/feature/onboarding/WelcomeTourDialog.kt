@@ -2,22 +2,29 @@ package ir.muse.app.feature.onboarding
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -64,34 +71,34 @@ private data class TourStep(
 private val tourSteps = listOf(
     TourStep(
         icon = Icons.Rounded.AutoAwesome,
-        title = "کشف موسیقی هوشمند",
-        description = "در صفحه خانه بخش‌های «برای تو»، «کشف هفتگی» و محبوب‌ترین‌ها همیشه آماده پخش هستند.",
+        title = "خوش‌اومدی به میوز",
+        description = "هر روز آهنگ‌هایی که به سلیقه‌ات می‌خورن توی خانه منتظرتن — فقط پلی کن و لذت ببر.",
     ),
     TourStep(
         icon = Icons.Rounded.Search,
-        title = "جستجو و مرور سریع",
-        description = "از تب جستجو بر اساس سبک و حال‌وهوا مرور کن یا با پیشنهادهای هوشمند مستقیم به هنرمند و آلبوم برو.",
+        title = "هر چی توی ذهنته پیدا کن",
+        description = "بر اساس حال‌وهوا یا سبک بگرد، یا اسم آهنگ و هنرمند رو بنویس تا سریع برسی بهش.",
     ),
     TourStep(
         icon = Icons.Rounded.Swipe,
-        title = "ژست‌های لمسی پخش‌کننده",
-        description = "کاور را به چپ/راست بکش تا آهنگ بعدی یا قبلی پخش شود، صفحه را پایین بکش تا بسته شود و متن آهنگ را زنده دنبال کن.",
+        title = "یه حرکت دست، کلِ کنترل",
+        description = "کاور رو چپ و راست بکش برای آهنگ بعدی و قبلی، پایین بکش تا جمع شه و شعر رو زنده دنبال کن.",
     ),
     TourStep(
         icon = Icons.Rounded.OfflinePin,
-        title = "کش دائمی و پخش آفلاین",
-        description = "آهنگ‌هایی که گوش می‌دهی در حافظه برنامه ذخیره می‌شوند و حتی بعد از آپدیت یا قطعی اینترنت هم سریع پخش می‌شوند.",
+        title = "حتی آفلاین هم موزیک داری",
+        description = "آهنگ‌هایی که گوش می‌دی خودکار ذخیره می‌شن تا توی مسیر و بدون اینترنت هم قطع نشن.",
     ),
     TourStep(
         icon = Icons.Rounded.NotificationsActive,
-        title = "کنترل آهنگ روی اعلان‌ها",
-        description = "برای نمایش کنترل پخش، تغییر آهنگ، لایک و متن آهنگ در نوار اعلان‌ها اجازه دسترسی بده.",
+        title = "کنترل سریع از نوار اعلان",
+        description = "اگه اجازه بدی، می‌تونی بدون باز کردن اپ آهنگ رو عوض کنی، لایک بزنی و شعر رو ببینی.",
         permissionKind = TourPermissionKind.NOTIFICATIONS,
     ),
     TourStep(
         icon = Icons.Rounded.Layers,
-        title = "نمایش پخش‌کننده روی صفحه قفل",
-        description = "برای نمایش پخش‌کننده تمام‌صفحه هنگام قفل بودن گوشی، مجوز «نمایش روی برنامه‌های دیگر» را فعال کن.",
+        title = "موزیک روی صفحه قفل",
+        description = "با فعال کردن این مجوز، موقع قفل بودن گوشی هم پخش‌کننده تمام‌صفحه برات باز می‌شه.",
         permissionKind = TourPermissionKind.OVERLAY,
     ),
 )
@@ -102,38 +109,74 @@ fun WelcomeTourDialog(
     onRequestTrackControlsAccess: () -> Unit = {},
     hasOverlayAccess: Boolean = false,
     onRequestOverlayAccess: () -> Unit = {},
+    userDisplayName: String? = null,
     onFinish: () -> Unit,
 ) {
     var stepIndex by remember { mutableIntStateOf(0) }
-    val step = tourSteps[stepIndex]
+    val isFirst = stepIndex == 0
     val isLast = stepIndex == tourSteps.lastIndex
     val colorScheme = MaterialTheme.colorScheme
+    val cleanName = userDisplayName?.trim()?.takeIf { it.isNotBlank() }
 
     Dialog(onDismissRequest = onFinish) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 400.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .background(SurfaceDialog)
-                .padding(24.dp),
+                .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(28.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // Top bar: step counter + effortless skip/close
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "قدم ${stepIndex + 1} از ${tourSteps.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = onFinish,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = if (isLast) "بستن" else "رد کردن",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             AnimatedContent(
-                targetState = step,
+                targetState = stepIndex,
                 transitionSpec = {
                     fadeIn(tween(180, easing = FastOutSlowInEasing)) togetherWith
                         fadeOut(tween(140, easing = FastOutSlowInEasing))
                 },
                 label = "tourStep",
-            ) { current ->
+            ) { idx ->
+                val current = tourSteps[idx]
+                val displayTitle = if (idx == 0 && cleanName != null) {
+                    "خوش‌اومدی، $cleanName"
+                } else {
+                    current.title
+                }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
+                            .size(68.dp)
                             .clip(CircleShape)
                             .background(colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center,
@@ -142,11 +185,11 @@ fun WelcomeTourDialog(
                             imageVector = current.icon,
                             contentDescription = null,
                             tint = colorScheme.primary,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(34.dp),
                         )
                     }
                     Text(
-                        text = current.title,
+                        text = displayTitle,
                         style = MaterialTheme.typography.titleLarge,
                         color = colorScheme.onSurface,
                         fontWeight = FontWeight.ExtraBold,
@@ -170,14 +213,14 @@ fun WelcomeTourDialog(
                             onRequestOverlayAccess
                         }
                         val grantedLabel = if (current.permissionKind == TourPermissionKind.NOTIFICATIONS) {
-                            "دسترسی کنترل‌ها فعال است"
+                            "عالیه، کنترل‌ها فعاله"
                         } else {
-                            "مجوز نمایش روی صفحه فعال است"
+                            "فعاله و آماده‌ست"
                         }
                         val requestLabel = if (current.permissionKind == TourPermissionKind.NOTIFICATIONS) {
-                            "فعال‌سازی کنترل‌های پخش"
+                            "روشن کردن کنترل‌ها"
                         } else {
-                            "فعال‌سازی نمایش روی صفحه"
+                            "فعال‌سازی نمایش"
                         }
                         Spacer(Modifier.height(2.dp))
                         if (isGranted) {
@@ -185,7 +228,7 @@ fun WelcomeTourDialog(
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(colorScheme.primary.copy(alpha = 0.14f))
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
@@ -206,6 +249,7 @@ fun WelcomeTourDialog(
                             OutlinedButton(
                                 onClick = onRequest,
                                 shape = CircleShape,
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(
                                     imageVector = current.icon,
@@ -224,40 +268,65 @@ fun WelcomeTourDialog(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 4.dp),
             ) {
                 tourSteps.indices.forEach { idx ->
                     val active = idx == stepIndex
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (active) 22.dp else 6.dp,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        label = "tourDotWidth",
+                    )
                     Box(
                         modifier = Modifier
-                            .height(6.dp)
-                            .size(width = if (active) 20.dp else 6.dp, height = 6.dp)
+                            .size(width = dotWidth, height = 6.dp)
                             .clip(CircleShape)
-                            .background(if (active) colorScheme.primary else colorScheme.outlineVariant),
+                            .background(
+                                when {
+                                    active -> colorScheme.primary
+                                    idx < stepIndex -> colorScheme.primary.copy(alpha = 0.45f)
+                                    else -> colorScheme.outlineVariant
+                                },
+                            ),
                     )
                 }
             }
 
-            Spacer(Modifier.height(2.dp))
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = if (isFirst) Arrangement.End else Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onFinish) {
-                    Text("رد کردن", color = colorScheme.onSurfaceVariant)
+                if (!isFirst) {
+                    TextButton(
+                        onClick = { stepIndex-- },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = "قبلی",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Button(
                     onClick = {
                         if (isLast) onFinish() else stepIndex++
                     },
                     shape = CircleShape,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colorScheme.primary,
                         contentColor = colorScheme.onPrimary,
                     ),
                 ) {
-                    Text(if (isLast) "شروع کنیم" else "بعدی")
+                    Text(
+                        text = if (isLast) "بزن بریم" else "بعدی",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
         }

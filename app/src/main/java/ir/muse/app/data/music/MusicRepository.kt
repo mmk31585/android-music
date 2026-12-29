@@ -9,13 +9,19 @@ import ir.muse.app.domain.model.LyricsLine
 import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.SearchResults
 import ir.muse.app.domain.model.Track
+import ir.muse.app.domain.model.resolveAssetUrl
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.net.URI
+import java.net.URLDecoder
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import retrofit2.HttpException
 
@@ -38,9 +44,27 @@ class MusicRepository(
     private val offlineTrackStore: OfflineTrackStore? = null,
     private val offlineLyricsStore: OfflineLyricsStore? = null,
     private val offlinePlaylistStore: OfflinePlaylistStore? = null,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
+    companion object {
+        const val PLAYBACK_CACHE_TTL_MS = 5L * 60L * 1000L
+        const val PLAYBACK_CACHE_MAX_ENTRIES = 100
+        const val PRESIGN_EXPIRY_SAFETY_BUFFER_MS = 60L * 1000L
+    }
+
+    private data class CachedPlaybackTrack(
+        val track: Track,
+        val expiresAtMs: Long,
+    )
+
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
     private val trackMetaCache = ConcurrentHashMap<String, Track>()
+    private val playbackCacheLock = Any()
+    private val playbackTrackCache = object : LinkedHashMap<String, CachedPlaybackTrack>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedPlaybackTrack>?): Boolean {
+            return size > PLAYBACK_CACHE_MAX_ENTRIES
+        }
+    }
     private val pendingLikeTrackIds = ConcurrentHashMap.newKeySet<String>()
     private val pendingFollowArtistIds = ConcurrentHashMap.newKeySet<String>()
     private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
@@ -68,6 +92,15 @@ class MusicRepository(
     }
 
     fun getOfflineTracks(): List<Track> = offlineTrackStore?.getPlayableTracks().orEmpty()
+
+    fun removeOfflineTrack(trackId: String): Boolean =
+        offlineTrackStore?.removeTrack(trackId) ?: false
+
+    fun trackCoverFallbackUrl(trackId: String): String? {
+        val cleanId = trackId.trim()
+        if (cleanId.isBlank()) return null
+        return "${apiBaseUrl.trimEnd('/')}/player/tracks/$cleanId/cover"
+    }
 
     fun getTrackCachedBytes(trackId: String): Long =
         offlineTrackStore?.getCachedBytes(trackId) ?: 0L
@@ -101,13 +134,109 @@ class MusicRepository(
         _followedArtistIds.value = emptySet()
         cachedHomeFeed = null
         trackMetaCache.clear()
+        synchronized(playbackCacheLock) { playbackTrackCache.clear() }
         offlinePlaylistStore?.clear()
     }
+
+    internal fun playbackTrackCacheSize(): Int = synchronized(playbackCacheLock) { playbackTrackCache.size }
+
     private fun isPresignedUrl(url: String): Boolean {
-        val lower = url.lowercase()
+        val lower = url.lowercase(Locale.US)
         return lower.contains("x-amz-expires=") ||
             lower.contains("x-amz-signature=") ||
             lower.contains("x-amz-security-token=")
+    }
+
+    /**
+     * Parses AWS SigV4 `X-Amz-Date` + `X-Amz-Expires` and returns the expiry timestamp in ms,
+     * or null when the URL is not a dated SigV4 presigned URL.
+     */
+    private fun parsePresignExpiryMs(url: String): Long? {
+        if (!isPresignedUrl(url)) return null
+        val query = runCatching { URI(url).rawQuery }.getOrNull() ?: return null
+        if (query.isBlank()) return null
+        var amzDate: String? = null
+        var amzExpiresSec: Long? = null
+        query.split('&').forEach { pair ->
+            val eq = pair.indexOf('=')
+            if (eq <= 0) return@forEach
+            val k = pair.substring(0, eq).lowercase(Locale.US)
+            val v = runCatching { URLDecoder.decode(pair.substring(eq + 1), "UTF-8") }.getOrDefault(pair.substring(eq + 1))
+            when (k) {
+                "x-amz-date" -> amzDate = v.trim()
+                "x-amz-expires" -> amzExpiresSec = v.trim().toLongOrNull()
+            }
+        }
+        val dateStr = amzDate?.takeIf { it.isNotBlank() } ?: return null
+        val expiresSec = amzExpiresSec?.takeIf { it > 0L } ?: return null
+        val signedAtMs = runCatching {
+            SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+                isLenient = false
+            }.parse(dateStr)?.time
+        }.getOrNull() ?: return null
+        return signedAtMs + (expiresSec * 1000L)
+    }
+
+    private fun isFreshStreamUrl(url: String, nowMs: Long = clockMs()): Boolean {
+        if (!isPresignedUrl(url)) return true
+        val expiryMs = parsePresignExpiryMs(url) ?: return false
+        return expiryMs - nowMs > PRESIGN_EXPIRY_SAFETY_BUFFER_MS
+    }
+
+    private fun putPlaybackTrackCache(track: Track) {
+        val streamUrl = track.streamUrl?.takeIf { it.isNotBlank() } ?: return
+        val now = clockMs()
+        val defaultExpiry = now + PLAYBACK_CACHE_TTL_MS
+        val expiresAtMs = if (isPresignedUrl(streamUrl)) {
+            val presignExpiry = parsePresignExpiryMs(streamUrl) ?: return
+            minOf(defaultExpiry, presignExpiry - PRESIGN_EXPIRY_SAFETY_BUFFER_MS)
+        } else {
+            defaultExpiry
+        }
+        if (expiresAtMs <= now) return
+        synchronized(playbackCacheLock) {
+            playbackTrackCache[track.id] = CachedPlaybackTrack(track = track, expiresAtMs = expiresAtMs)
+        }
+    }
+
+    private fun getCachedPlaybackTrack(trackId: String): Track? {
+        val now = clockMs()
+        synchronized(playbackCacheLock) {
+            val entry = playbackTrackCache[trackId] ?: return null
+            if (entry.expiresAtMs <= now) {
+                playbackTrackCache.remove(trackId)
+                return null
+            }
+            return entry.track
+        }
+    }
+
+    private fun isUsableCoverCandidate(raw: String): Boolean {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return false
+        val lower = clean.lowercase(Locale.US)
+        if (lower.startsWith("http://") ||
+            lower.startsWith("https://") ||
+            lower.startsWith("//") ||
+            clean.startsWith("/") ||
+            lower.startsWith("api/") ||
+            lower.startsWith("uploads/") ||
+            lower.startsWith("assets/")
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun resolveCoverCandidate(vararg candidates: String?): String? {
+        for (raw in candidates) {
+            val clean = raw?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            if (isUsableCoverCandidate(clean)) {
+                return normalizeUrl(clean)
+            }
+        }
+        return null
     }
 
     private fun formatArtists(artists: List<TrackArtistDto>, fallbackName: String): String {
@@ -140,14 +269,19 @@ class MusicRepository(
         if (resolvedId.isBlank()) return null
         val nested = track
         val resolvedTitle = title.ifBlank { nested?.title.orEmpty() }
-        val resolvedCover = listOfNotNull(
-            coverUrl, coverUrlSnake, coverLarge, coverSmall,
-            nested?.coverUrl, nested?.coverUrlSnake, nested?.coverLarge, nested?.coverSmall,
-        ).firstOrNull { it.isNotBlank() }?.let { normalizeUrl(it) }
+        val resolvedCover = resolveCoverCandidate(
+            coverUrl, coverUrlSnake, coverLarge, coverLargeCamel, coverSmall, coverSmallCamel,
+            imageUrl, imageUrlSnake, artworkUrl, artworkUrlSnake, thumbnailUrl, thumbnailUrlSnake,
+            coverKey, coverKeySnake,
+            nested?.coverUrl, nested?.coverUrlSnake, nested?.coverLarge, nested?.coverLargeCamel,
+            nested?.coverSmall, nested?.coverSmallCamel, nested?.imageUrl, nested?.imageUrlSnake,
+            nested?.artworkUrl, nested?.artworkUrlSnake, nested?.thumbnailUrl, nested?.thumbnailUrlSnake,
+            nested?.coverKey, nested?.coverKeySnake,
+        ) ?: trackCoverFallbackUrl(resolvedId)
         val rawStream = listOfNotNull(
             streamUrl, streamUrlSnake, audioUrl, audioUrlSnake,
             nested?.streamUrl, nested?.streamUrlSnake, nested?.audioUrl, nested?.audioUrlSnake,
-        ).firstOrNull { it.isNotBlank() && !isPresignedUrl(it) }
+        ).firstOrNull { it.isNotBlank() && isFreshStreamUrl(it) }
         val resolvedStream = rawStream
             ?.let { normalizeUrl(it) }
             ?: "${apiBaseUrl.trimEnd('/')}/player/tracks/$resolvedId/stream"
@@ -187,34 +321,64 @@ class MusicRepository(
     private fun ArtistDto.toDomain(): Artist = Artist(
         id = resolvedId(),
         name = name,
-        imageUrl = listOfNotNull(
+        imageUrl = resolveCoverCandidate(
             imageUrlSnake,
             imageUrl,
             avatarUrlSnake,
             avatarUrl,
             coverUrlSnake,
             coverUrl,
-        ).firstOrNull { it.isNotBlank() }?.let { normalizeUrl(it) },
+            photoUrlSnake,
+            photoUrl,
+            pictureUrlSnake,
+            pictureUrl,
+            thumbnailUrlSnake,
+            thumbnailUrl,
+            imageKeySnake,
+            imageKey,
+        ),
         bio = bio,
         followersCount = followersCount,
         monthlyListeners = monthlyListeners,
         isVerified = isVerified,
     )
 
-    private fun AlbumDto.toDomain(): Album = Album(
-        id = resolvedId(),
-        title = title,
-        artistId = listOfNotNull(artistIdSnake, artistId).firstOrNull { it.isNotBlank() }.orEmpty(),
-        artistName = listOfNotNull(artistNameSnake, artistName).firstOrNull { it.isNotBlank() }.orEmpty(),
-        coverUrl = listOfNotNull(coverUrlSnake, coverUrl).firstOrNull { it.isNotBlank() }?.let { normalizeUrl(it) },
-        releaseYear = releaseYear ?: releaseDateSnake?.take(4)?.toIntOrNull(),
-        albumType = (albumTypeSnake ?: albumType)?.takeIf { it.isNotBlank() } ?: "album",
-    )
+    private fun AlbumDto.toDomain(): Album {
+        val fallbackArtistId = artists.sortedBy { it.position }
+            .firstOrNull {
+                !it.artistIdSnake.isNullOrBlank() || !it.artistId.isNullOrBlank() || !it.id.isNullOrBlank()
+            }
+            ?.let { it.artistIdSnake ?: it.artistId ?: it.id }
+            .orEmpty()
+        val fallbackArtistName = listOfNotNull(artistNameSnake, artistName).firstOrNull { it.isNotBlank() }.orEmpty()
+        return Album(
+            id = resolvedId(),
+            title = title,
+            artistId = listOfNotNull(artistIdSnake, artistId).firstOrNull { it.isNotBlank() } ?: fallbackArtistId,
+            artistName = formatArtists(artists, fallbackArtistName),
+            coverUrl = resolveCoverCandidate(
+                coverUrlSnake,
+                coverUrl,
+                coverLargeSnake,
+                coverLarge,
+                coverSmallSnake,
+                coverSmall,
+                imageUrlSnake,
+                imageUrl,
+                thumbnailUrlSnake,
+                thumbnailUrl,
+                coverKeySnake,
+                coverKey,
+            ),
+            releaseYear = releaseYear ?: releaseDateSnake?.take(4)?.toIntOrNull(),
+            albumType = (albumTypeSnake ?: albumType)?.takeIf { it.isNotBlank() } ?: "album",
+        )
+    }
 
     private fun LikedTrackDto.toDomainOrNull(): Track? {
         val resolvedId = resolvedTrackId()
         if (resolvedId.isBlank() || title.isBlank()) return null
-        val rawAudio = audioUrlSnake?.takeIf { it.isNotBlank() && !isPresignedUrl(it) }
+        val rawAudio = audioUrlSnake?.takeIf { it.isNotBlank() && isFreshStreamUrl(it) }
         val resolvedStream = rawAudio?.let { normalizeUrl(it) }
             ?: "${apiBaseUrl.trimEnd('/')}/player/tracks/$resolvedId/stream"
         return Track(
@@ -224,7 +388,8 @@ class MusicRepository(
             artistName = artistNameSnake.orEmpty(),
             albumId = albumIdSnake.orEmpty(),
             albumTitle = albumTitleSnake?.takeIf { it.isNotBlank() },
-            coverUrl = coverUrlSnake?.takeIf { it.isNotBlank() }?.let { normalizeUrl(it) },
+            coverUrl = resolveCoverCandidate(coverUrlSnake, coverUrl, imageUrlSnake, coverKeySnake)
+                ?: trackCoverFallbackUrl(resolvedId),
             durationSeconds = durationSeconds ?: 0,
             streamUrl = resolvedStream,
             isLiked = true,
@@ -238,7 +403,16 @@ class MusicRepository(
             id = id,
             name = name ?: title.orEmpty(),
             description = description.orEmpty(),
-            coverUrl = (coverUrlSnake ?: coverUrl)?.let { normalizeUrl(it) },
+            coverUrl = resolveCoverCandidate(
+                coverUrlSnake,
+                coverUrl,
+                imageUrlSnake,
+                imageUrl,
+                thumbnailUrlSnake,
+                thumbnailUrl,
+                coverKeySnake,
+                coverKey,
+            ) ?: mappedTracks.firstOrNull { !it.coverUrl.isNullOrBlank() }?.coverUrl,
             trackCount = if (resolvedCount > 0) resolvedCount else mappedTracks.size,
             isPublic = isPublic ?: isPublicSnake ?: true,
             tracks = mappedTracks,
@@ -265,11 +439,8 @@ class MusicRepository(
         )
     }
 
-    private fun normalizeUrl(url: String): String {
-        if (url.startsWith("http://") || url.startsWith("https://")) return url
-        val origin = apiBaseUrl.substringBefore("/api/").trimEnd('/')
-        return if (url.startsWith("/")) "$origin$url" else "$origin/$url"
-    }
+    private fun normalizeUrl(url: String): String =
+        resolveAssetUrl(url, apiBaseUrl) ?: url.trim()
 
     suspend fun getHomeFeed(isGuest: Boolean = false, forceRefresh: Boolean = false): Result<HomeFeed> = runCatching {
         if (!forceRefresh) {
@@ -542,7 +713,7 @@ class MusicRepository(
 
     suspend fun resolvePlaybackTrack(trackId: String, forceRefresh: Boolean = false): Result<Track> = runCatching {
         if (!forceRefresh) {
-            trackMetaCache[trackId]
+            getCachedPlaybackTrack(trackId)
                 ?.takeIf { !it.streamUrl.isNullOrBlank() }
                 ?.let { return@runCatching it }
         }
@@ -550,6 +721,7 @@ class MusicRepository(
         val domain = res.data?.toDomainOrNull() ?: error(res.message ?: "آهنگ یافت نشد.")
         if (!domain.streamUrl.isNullOrBlank()) {
             trackMetaCache[trackId] = domain
+            putPlaybackTrackCache(domain)
         }
         domain
     }

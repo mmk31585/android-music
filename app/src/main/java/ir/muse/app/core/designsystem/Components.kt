@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
@@ -55,6 +56,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -93,6 +95,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ir.muse.app.R
 import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.data.music.OfflineTrackStore
 import ir.muse.app.data.music.formatCachedBytes
 import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.Track
@@ -425,49 +428,90 @@ fun MuseArtworkImage(
     shape: Shape = RoundedCornerShape(16.dp),
     iconSize: Dp = 24.dp,
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
+    fallbackUrl: String? = null,
+    fallbackLabel: String? = null,
 ) {
-    val cleanUrl = url?.trim()?.takeIf { it.isNotEmpty() }
-    var retryCount by remember(cleanUrl) { mutableIntStateOf(0) }
-    var isLoading by remember(cleanUrl) { mutableStateOf(false) }
-    var hasSucceeded by remember(cleanUrl) { mutableStateOf(false) }
-    var hasFailed by remember(cleanUrl) { mutableStateOf(false) }
+    val candidates = remember(url, fallbackUrl) {
+        buildList {
+            url?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+            fallbackUrl?.trim()?.takeIf { it.isNotEmpty() && !contains(it) }?.let { add(it) }
+        }
+    }
+    var candidateIdx by remember(candidates) { mutableIntStateOf(0) }
+    val activeUrl = candidates.getOrNull(candidateIdx)
+    val maxRetriesPerCandidate = if (candidates.size > 1 && candidateIdx < candidates.lastIndex) 0 else 1
+    var retryCount by remember(activeUrl) { mutableIntStateOf(0) }
+    var isLoading by remember(activeUrl) { mutableStateOf(false) }
+    var hasSucceeded by remember(activeUrl) { mutableStateOf(false) }
+    var hasFailed by remember(activeUrl) { mutableStateOf(false) }
 
     // Safety cap: never leave shimmer stuck indefinitely on missed Coil callbacks.
-    LaunchedEffect(cleanUrl, isLoading) {
+    LaunchedEffect(activeUrl, isLoading) {
         if (isLoading) {
-            delay(6000L)
+            delay(4000L)
             if (isLoading) isLoading = false
         }
     }
 
-    // Automatic bounded retry on transient cover failures (e.g. mobile blip).
-    LaunchedEffect(cleanUrl, hasFailed, retryCount) {
-        if (cleanUrl != null && hasFailed && retryCount < 2) {
-            delay(if (retryCount == 0) 650L else 1500L)
-            hasFailed = false
-            retryCount++
+    // Automatic bounded retry, then switch seamlessly to fallbackUrl (e.g. /player/tracks/{id}/cover).
+    LaunchedEffect(activeUrl, hasFailed, retryCount, candidateIdx, candidates) {
+        if (activeUrl != null && hasFailed) {
+            if (retryCount < maxRetriesPerCandidate) {
+                delay(650L)
+                hasFailed = false
+                retryCount++
+            } else if (candidateIdx < candidates.lastIndex) {
+                hasFailed = false
+                isLoading = false
+                hasSucceeded = false
+                candidateIdx++
+            }
         }
+    }
+
+    val colorScheme = MaterialTheme.colorScheme
+    val exhausted = activeUrl == null ||
+        (hasFailed && retryCount >= maxRetriesPerCandidate && candidateIdx >= candidates.lastIndex)
+    val monogram = remember(fallbackLabel) {
+        fallbackLabel?.trim()?.takeIf { it.isNotEmpty() }?.first()?.uppercaseChar()?.toString()
     }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        colorScheme.primary.copy(alpha = 0.14f),
+                        colorScheme.surfaceContainerHigh,
+                    ),
+                ),
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        if (cleanUrl == null || (hasFailed && retryCount >= 2)) {
-            Icon(
-                imageVector = fallbackIcon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(iconSize),
-            )
+        if (activeUrl == null || exhausted) {
+            if (monogram != null && fallbackIcon == Icons.Rounded.Person) {
+                Text(
+                    text = monogram,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colorScheme.onSurface.copy(alpha = 0.85f),
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+            } else {
+                Icon(
+                    imageVector = fallbackIcon,
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                    modifier = Modifier.size(iconSize),
+                )
+            }
         } else {
             val context = LocalContext.current
-            val cacheKey = remember(cleanUrl) { stableCoverCacheKey(cleanUrl) }
-            val request = remember(cleanUrl, cacheKey, retryCount, context) {
+            val cacheKey = remember(activeUrl) { stableCoverCacheKey(activeUrl) }
+            val request = remember(activeUrl, cacheKey, retryCount, context) {
                 ImageRequest.Builder(context)
-                    .data(cleanUrl)
+                    .data(activeUrl)
                     .memoryCacheKey(cacheKey)
                     .diskCacheKey(cacheKey)
                     .memoryCachePolicy(CachePolicy.ENABLED)
@@ -696,12 +740,19 @@ fun MuseTrackRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (!subtitleBadge.isNullOrBlank()) {
-                    Text(
-                        text = subtitleBadge,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = subtitleBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -1230,10 +1281,15 @@ fun MuseOfflineTracksView(
     onPlayTrack: (Track, List<Track>) -> Unit,
     onToggleLike: ((Track) -> Unit)? = null,
     onMoreClick: ((Track) -> Unit)? = null,
+    onRemoveTrack: ((Track) -> Unit)? = null,
+    maxCacheBytes: Long = OfflineTrackStore.MAX_CACHE_BYTES,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val computedTotal = if (totalCachedBytes > 0L) totalCachedBytes else cachedSizes.values.sum()
+    val safeMaxBytes = maxCacheBytes.coerceAtLeast(1L)
+    val usageFraction = (computedTotal.toFloat() / safeMaxBytes.toFloat()).coerceIn(0f, 1f)
+    val maxCacheLabel = formatCachedBytes(safeMaxBytes)
 
     if (tracks.isEmpty()) {
         Column(
@@ -1276,7 +1332,7 @@ fun MuseOfflineTracksView(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Spotify-style offline summary header card
+        // Offline storage meter & summary card matching Media3 250 MB LRU cap
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1315,19 +1371,41 @@ fun MuseOfflineTracksView(
                         color = colorScheme.onSurface,
                         fontWeight = FontWeight.ExtraBold,
                     )
-                    val summary = buildString {
-                        append("${tracks.size} آهنگ آماده پخش")
-                        if (computedTotal > 0L) {
-                            append(" • ")
-                            append(formatCachedBytes(computedTotal))
-                        }
-                    }
+                    val summary = "${tracks.size} آهنگ آماده پخش • ${formatCachedBytes(computedTotal)}"
                     Text(
                         text = summary,
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "فضای حافظه آفلاین",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${formatCachedBytes(computedTotal)} / $maxCacheLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (usageFraction > 0.85f) colorScheme.secondary else colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { usageFraction },
+                    color = if (usageFraction > 0.85f) colorScheme.secondary else colorScheme.primary,
+                    trackColor = colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1381,6 +1459,21 @@ fun MuseOfflineTracksView(
                 isActive = track.id == currentTrackId,
                 isLiked = likedIds.contains(track.id),
                 onToggleLike = onToggleLike?.let { cb -> { cb(track) } },
+                trailing = onRemoveTrack?.let { removeCb ->
+                    {
+                        IconButton(
+                            onClick = { removeCb(track) },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "حذف از حافظه",
+                                tint = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                },
                 onMoreClick = onMoreClick?.let { cb -> { cb(track) } },
                 onClick = { onPlayTrack(track, tracks) },
                 subtitleBadge = badge,
