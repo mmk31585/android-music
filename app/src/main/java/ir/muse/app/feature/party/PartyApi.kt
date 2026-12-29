@@ -36,22 +36,35 @@ data class PartyTrackSummaryDto(
     val id: String = "",
     val title: String = "",
     @SerialName("artist_name") val artistName: String = "",
+    @SerialName("album_title") val albumTitle: String? = null,
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("duration_seconds") val durationSeconds: Int? = null,
 )
 
 @Serializable
+data class PartyUserSummaryDto(
+    val id: String = "",
+    val username: String = "",
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+)
+
+@Serializable
 data class PartyNowPlayingDto(
     val track: PartyTrackSummaryDto = PartyTrackSummaryDto(),
+    @SerialName("started_at") val startedAt: String = "",
+    @SerialName("suggested_by") val suggestedBy: PartyUserSummaryDto? = null,
     val source: String = "vote",
 )
 
 @Serializable
 data class PartyCandidateDto(
     val id: String = "",
+    @SerialName("room_id") val roomId: String = "",
     val track: PartyTrackSummaryDto = PartyTrackSummaryDto(),
+    @SerialName("suggested_by") val suggestedBy: PartyUserSummaryDto = PartyUserSummaryDto(),
     @SerialName("vote_count") val voteCount: Int = 0,
     @SerialName("has_voted") val hasVoted: Boolean = false,
+    @SerialName("created_at") val createdAt: String = "",
 )
 
 @Serializable

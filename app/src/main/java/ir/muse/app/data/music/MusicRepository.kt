@@ -36,6 +36,8 @@ class MusicRepository(
     private val api: MusicApi,
     private val apiBaseUrl: String,
     private val offlineTrackStore: OfflineTrackStore? = null,
+    private val offlineLyricsStore: OfflineLyricsStore? = null,
+    private val offlinePlaylistStore: OfflinePlaylistStore? = null,
 ) {
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
     private val trackMetaCache = ConcurrentHashMap<String, Track>()
@@ -48,6 +50,12 @@ class MusicRepository(
     private val emptyOfflineTracks = MutableStateFlow<List<Track>>(emptyList())
     val offlineTracks: StateFlow<List<Track>>
         get() = offlineTrackStore?.offlineTracks ?: emptyOfflineTracks
+    private val emptyOfflineSizes = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val offlineTrackSizes: StateFlow<Map<String, Long>>
+        get() = offlineTrackStore?.cachedBytesByTrack ?: emptyOfflineSizes
+    private val zeroOfflineBytes = MutableStateFlow(0L)
+    val totalOfflineBytes: StateFlow<Long>
+        get() = offlineTrackStore?.totalCachedBytes ?: zeroOfflineBytes
     @Volatile private var cachedHomeFeed: HomeFeed? = null
     @Volatile private var cachedSeedCursor: Int = 0
 
@@ -61,8 +69,17 @@ class MusicRepository(
 
     fun getOfflineTracks(): List<Track> = offlineTrackStore?.getPlayableTracks().orEmpty()
 
+    fun getTrackCachedBytes(trackId: String): Long =
+        offlineTrackStore?.getCachedBytes(trackId) ?: 0L
+
     fun isTrackCachedOffline(trackId: String): Boolean =
         offlineTrackStore?.isTrackCached(trackId) == true
+
+    fun getCachedPlaylists(): List<Playlist> =
+        offlinePlaylistStore?.getPlaylists().orEmpty()
+
+    fun getCachedPlaylistDetail(playlistId: String): Playlist? =
+        offlinePlaylistStore?.getPlaylistDetail(playlistId)
 
     /** Optional hook wired by DeviceSyncManager to broadcast like updates to sibling devices over WS. */
     @Volatile var onLikeChanged: ((trackId: String, liked: Boolean) -> Unit)? = null
@@ -84,6 +101,7 @@ class MusicRepository(
         _followedArtistIds.value = emptySet()
         cachedHomeFeed = null
         trackMetaCache.clear()
+        offlinePlaylistStore?.clear()
     }
     private fun isPresignedUrl(url: String): Boolean {
         val lower = url.lowercase()
@@ -590,33 +608,50 @@ class MusicRepository(
         resolved
     }
 
-    suspend fun getLyrics(trackId: String): Result<Lyrics> = runCatching {
-        lyricsCache[trackId]?.let { return@runCatching it }
-        val dto = api.getTrackLyrics(trackId).data
-        if (dto != null && dto.lines.isNotEmpty()) {
-            val mapped = dto.lines
-                .filter { it.text.isNotBlank() }
-                .map { LyricsLine(timeMs = (it.timeSeconds * 1000.0).toLong().coerceAtLeast(0L), text = it.text.trim()) }
-            if (mapped.isNotEmpty()) {
-                val synced = !dto.type.equals("plain", ignoreCase = true) &&
-                    (dto.isSynced || dto.type.equals("lrc", ignoreCase = true)) &&
-                    mapped.any { it.timeMs > 0L }
-                val result = Lyrics(
-                    trackId = trackId,
-                    lines = mapped,
-                    isSynced = synced,
-                    plainText = mapped.joinToString("\n") { it.text },
-                )
-                lyricsCache[trackId] = result
-                return@runCatching result
+    suspend fun getLyrics(trackId: String): Result<Lyrics> {
+        lyricsCache[trackId]?.let { return Result.success(it) }
+        return try {
+            val dto = api.getTrackLyrics(trackId).data
+            if (dto != null && dto.lines.isNotEmpty()) {
+                val mapped = dto.lines
+                    .filter { it.text.isNotBlank() }
+                    .map { LyricsLine(timeMs = (it.timeSeconds * 1000.0).toLong().coerceAtLeast(0L), text = it.text.trim()) }
+                if (mapped.isNotEmpty()) {
+                    val synced = !dto.type.equals("plain", ignoreCase = true) &&
+                        (dto.isSynced || dto.type.equals("lrc", ignoreCase = true)) &&
+                        mapped.any { it.timeMs > 0L }
+                    val result = Lyrics(
+                        trackId = trackId,
+                        lines = mapped,
+                        isSynced = synced,
+                        plainText = mapped.joinToString("\n") { it.text },
+                    )
+                    lyricsCache[trackId] = result
+                    offlineLyricsStore?.save(result)
+                    return Result.success(result)
+                }
             }
+            val raw = dto?.lrcContent ?: dto?.content ?: dto?.plainText
+            val parsed = LrcParser.parse(trackId, raw)
+            if (parsed.lines.isNotEmpty()) {
+                lyricsCache[trackId] = parsed
+                offlineLyricsStore?.save(parsed)
+                return Result.success(parsed)
+            }
+            // Fall back to persistent offline lyrics if API returned empty
+            offlineLyricsStore?.get(trackId)?.let { cached ->
+                lyricsCache[trackId] = cached
+                return Result.success(cached)
+            }
+            Result.success(parsed)
+        } catch (err: Throwable) {
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            offlineLyricsStore?.get(trackId)?.let { cached ->
+                lyricsCache[trackId] = cached
+                return Result.success(cached)
+            }
+            Result.failure(err)
         }
-        val raw = dto?.lrcContent ?: dto?.content ?: dto?.plainText
-        val parsed = LrcParser.parse(trackId, raw)
-        if (parsed.lines.isNotEmpty()) {
-            lyricsCache[trackId] = parsed
-        }
-        parsed
     }
 
     suspend fun search(query: String): Result<SearchResults> = runCatching {
@@ -775,21 +810,48 @@ class MusicRepository(
         list
     }
 
-    suspend fun getMyPlaylists(): Result<List<Playlist>> = runCatching {
-        api.getMyPlaylists().data.orEmpty().map { it.toDomain() }
+    suspend fun getMyPlaylists(): Result<List<Playlist>> {
+        return try {
+            val fresh = api.getMyPlaylists().data.orEmpty().map { it.toDomain() }
+            offlinePlaylistStore?.savePlaylists(fresh)
+            Result.success(fresh)
+        } catch (err: Throwable) {
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            val cached = offlinePlaylistStore?.getPlaylists().orEmpty()
+            if (cached.isNotEmpty()) {
+                Result.success(cached)
+            } else {
+                Result.failure(err)
+            }
+        }
     }
 
-    suspend fun getPlaylist(playlistId: String): Result<Playlist> = runCatching {
-        api.getPlaylist(playlistId).data?.toDomain() ?: error("پلی‌لیست یافت نشد.")
+    suspend fun getPlaylist(playlistId: String): Result<Playlist> {
+        return try {
+            val fresh = api.getPlaylist(playlistId).data?.toDomain() ?: error("پلی‌لیست یافت نشد.")
+            offlinePlaylistStore?.savePlaylistDetail(fresh)
+            Result.success(fresh)
+        } catch (err: Throwable) {
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            val cached = offlinePlaylistStore?.getPlaylistDetail(playlistId)
+            if (cached != null) {
+                Result.success(cached)
+            } else {
+                Result.failure(err)
+            }
+        }
     }
 
     suspend fun createPlaylist(name: String, description: String = ""): Result<Playlist> = runCatching {
-        api.createPlaylist(CreatePlaylistBody(name = name.trim(), description = description.trim()))
+        val created = api.createPlaylist(CreatePlaylistBody(name = name.trim(), description = description.trim()))
             .data?.toDomain() ?: error("ساخت پلی‌لیست ناموفق بود.")
+        offlinePlaylistStore?.upsertPlaylist(created)
+        created
     }
 
     suspend fun deletePlaylist(playlistId: String): Result<Unit> = runCatching {
         api.deletePlaylist(playlistId)
+        offlinePlaylistStore?.removePlaylist(playlistId)
         Unit
     }
 
@@ -800,7 +862,7 @@ class MusicRepository(
         coverUrl: String? = null,
         isPublic: Boolean = true,
     ): Result<Playlist> = runCatching {
-        api.updatePlaylist(
+        val updated = api.updatePlaylist(
             playlistId,
             UpdatePlaylistBody(
                 name = name.trim(),
@@ -809,6 +871,8 @@ class MusicRepository(
                 isPublic = isPublic,
             ),
         ).data?.toDomain() ?: error("به‌روزرسانی پلی‌لیست ناموفق بود.")
+        offlinePlaylistStore?.upsertPlaylist(updated)
+        updated
     }
 
     suspend fun renamePlaylist(

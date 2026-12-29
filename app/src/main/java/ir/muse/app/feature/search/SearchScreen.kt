@@ -141,6 +141,8 @@ fun SearchScreen(
     val viewModel: SearchViewModel = viewModel(factory = factory)
     val uiState by viewModel.uiState.collectAsState()
     val offlineTracks by musicRepository.offlineTracks.collectAsState()
+    val offlineTrackSizes by musicRepository.offlineTrackSizes.collectAsState()
+    val totalOfflineBytes by musicRepository.totalOfflineBytes.collectAsState()
     val recentSearches = if (userPreferences != null) {
         userPreferences.recentSearches.collectAsState(initial = emptyList()).value
     } else {
@@ -339,6 +341,8 @@ fun SearchScreen(
                             item(key = "search_offline_shelf") {
                                 MuseOfflineShelf(
                                     tracks = offlineTracks,
+                                    cachedSizes = offlineTrackSizes,
+                                    totalCachedBytes = totalOfflineBytes,
                                     onPlayTrack = onPlayTrack,
                                 )
                             }
@@ -420,6 +424,7 @@ fun SearchScreen(
                                 MuseTrackRow(
                                     track = track,
                                     isActive = track.id == currentTrackId,
+                                    subtitleBadge = if (offlineTrackSizes.containsKey(track.id)) "آفلاین" else null,
                                     onMoreClick = { actionTrack = track },
                                     onClick = { onPlayTrack(track, uiState.suggestedTracks) },
                                     modifier = Modifier.padding(horizontal = 10.dp),
@@ -473,6 +478,7 @@ fun SearchScreen(
                                     MuseTrackRow(
                                         track = track,
                                         isActive = track.id == currentTrackId,
+                                        subtitleBadge = if (offlineTrackSizes.containsKey(track.id)) "آفلاین" else null,
                                         onMoreClick = { actionTrack = track },
                                         onClick = { onPlayTrack(track, uiState.genreTracks) },
                                         modifier = Modifier.padding(horizontal = 10.dp),
@@ -552,6 +558,8 @@ fun SearchScreen(
                             item(key = "error_offline_shelf") {
                                 MuseOfflineShelf(
                                     tracks = offlineTracks,
+                                    cachedSizes = offlineTrackSizes,
+                                    totalCachedBytes = totalOfflineBytes,
                                     onPlayTrack = onPlayTrack,
                                 )
                             }
@@ -584,6 +592,8 @@ fun SearchScreen(
                             item(key = "empty_offline_shelf") {
                                 MuseOfflineShelf(
                                     tracks = offlineTracks,
+                                    cachedSizes = offlineTrackSizes,
+                                    totalCachedBytes = totalOfflineBytes,
                                     onPlayTrack = onPlayTrack,
                                 )
                             }
@@ -697,6 +707,7 @@ fun SearchScreen(
                                 SearchTrackRow(
                                     track = track,
                                     isActive = track.id == currentTrackId,
+                                    isOfflineCached = offlineTrackSizes.containsKey(track.id),
                                     onPlay = { onPlayTrack(track, results.tracks) },
                                     onAddToQueue = onAddToQueue?.let { cb -> { cb(track) } },
                                     onMoreClick = { actionTrack = track },
@@ -956,6 +967,7 @@ private fun SearchTrackRow(
     onPlay: () -> Unit,
     onAddToQueue: (() -> Unit)?,
     onMoreClick: () -> Unit,
+    isOfflineCached: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -1012,13 +1024,27 @@ private fun SearchTrackRow(
                     append(formatDuration(track.durationSeconds * 1000L))
                 }
             }.ifBlank { "آهنگ" }
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                color = colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isOfflineCached) {
+                    Text(
+                        text = "آفلاین",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
         if (onAddToQueue != null) {
             IconButton(
@@ -1138,13 +1164,27 @@ private fun SearchAlbumRow(
                     append(it)
                 }
             }
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
-                color = colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isOfflineCached) {
+                    Text(
+                        text = "آفلاین",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

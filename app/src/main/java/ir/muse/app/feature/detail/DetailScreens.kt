@@ -380,17 +380,34 @@ fun DetailScreen(
                     }
             }
 
-            is DetailTarget.Playlist -> musicRepository.getPlaylist(target.id)
-                .onSuccess { pl ->
-                    title = pl.name
-                    playlistDescription = pl.description
-                    playlistIsPublic = pl.isPublic
-                    val distinctTracks = pl.tracks.distinctBy { it.id }
-                    subtitle = "${distinctTracks.size} آهنگ • ${if (pl.isPublic) "عمومی" else "خصوصی"}"
-                    coverUrl = pl.coverUrl
+            is DetailTarget.Playlist -> {
+                musicRepository.getCachedPlaylistDetail(target.id)?.let { cached ->
+                    title = cached.name
+                    playlistDescription = cached.description
+                    playlistIsPublic = cached.isPublic
+                    val distinctTracks = cached.tracks.distinctBy { it.id }
+                    subtitle = "${distinctTracks.size} آهنگ • ${if (cached.isPublic) "عمومی" else "خصوصی"}"
+                    coverUrl = cached.coverUrl
                     tracks = distinctTracks
+                    loading = false
                 }
-                .onFailure { error = it.message ?: "خطا در دریافت پلی‌لیست" }
+                musicRepository.getPlaylist(target.id)
+                    .onSuccess { pl ->
+                        title = pl.name
+                        playlistDescription = pl.description
+                        playlistIsPublic = pl.isPublic
+                        val distinctTracks = pl.tracks.distinctBy { it.id }
+                        subtitle = "${distinctTracks.size} آهنگ • ${if (pl.isPublic) "عمومی" else "خصوصی"}"
+                        coverUrl = pl.coverUrl
+                        tracks = distinctTracks
+                        error = null
+                    }
+                    .onFailure {
+                        if (tracks.isEmpty() && title.isBlank()) {
+                            error = it.message ?: "خطا در دریافت پلی‌لیست"
+                        }
+                    }
+            }
 
             is DetailTarget.Favorites -> {
                 title = "آهنگ‌های پسندیده"

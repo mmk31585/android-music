@@ -25,10 +25,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
@@ -83,7 +86,46 @@ import ir.muse.app.data.music.NotificationItem
 import ir.muse.app.domain.model.HomeFeed
 import ir.muse.app.domain.model.HomeFeedSection
 import ir.muse.app.domain.model.Track
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
+
+internal fun formatPersianRelativeTime(isoTimestamp: String, nowMs: Long = System.currentTimeMillis()): String {
+    val clean = isoTimestamp.trim()
+    if (clean.isEmpty()) return ""
+    val patterns = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+    )
+    // Trim nanosecond precision from Go time.Time JSON (e.g. .123456789Z -> .123Z)
+    val normalized = clean.replace(Regex("\\.(\\d{3})\\d+"), ".$1")
+    var parsedMs: Long? = null
+    for (pattern in patterns) {
+        val sdf = SimpleDateFormat(pattern, Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val date = runCatching { sdf.parse(normalized) }.getOrNull()
+        if (date != null) {
+            parsedMs = date.time
+            break
+        }
+    }
+    val ts = parsedMs ?: return ""
+    val diffSec = ((nowMs - ts) / 1000L).coerceAtLeast(0L)
+    return when {
+        diffSec < 60L -> "لحظاتی پیش"
+        diffSec < 3_600L -> "${diffSec / 60L} دقیقه پیش"
+        diffSec < 86_400L -> "${diffSec / 3_600L} ساعت پیش"
+        diffSec < 172_800L -> "دیروز"
+        diffSec < 604_800L -> "${diffSec / 86_400L} روز پیش"
+        diffSec < 2_592_000L -> "${diffSec / 604_800L} هفته پیش"
+        diffSec < 31_536_000L -> "${diffSec / 2_592_000L} ماه پیش"
+        else -> "${diffSec / 31_536_000L} سال پیش"
+    }
+}
 
 private fun defaultSectionTitleFa(section: HomeFeedSection): String {
     section.titleFa?.takeIf { it.isNotBlank() }?.let { return it }
@@ -121,12 +163,16 @@ fun HomeScreen(
     onStartRadio: ((Track) -> Unit)? = null,
     onOpenArtist: ((String) -> Unit)? = null,
     onOpenAlbum: ((String) -> Unit)? = null,
+    onOpenPlaylist: ((String) -> Unit)? = null,
+    onOpenTrack: ((String) -> Unit)? = null,
     notificationApi: NotificationApi? = null,
     isOnline: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val likedIds by musicRepository.likedTrackIds.collectAsState()
     val offlineTracks by musicRepository.offlineTracks.collectAsState()
+    val offlineTrackSizes by musicRepository.offlineTrackSizes.collectAsState()
+    val totalOfflineBytes by musicRepository.totalOfflineBytes.collectAsState()
     var feed by remember { mutableStateOf<HomeFeed?>(null) }
     var randomTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var randomReloadKey by remember { mutableIntStateOf(0) }
@@ -137,6 +183,9 @@ fun HomeScreen(
     var playlistDialogTrack by remember { mutableStateOf<Track?>(null) }
     var showNotifications by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
+    var notificationsLoading by remember { mutableStateOf(false) }
+    var notificationsError by remember { mutableStateOf<String?>(null) }
+    var notificationsReloadKey by remember { mutableIntStateOf(0) }
     var unreadCount by remember { mutableIntStateOf(0) }
     var selectedMoodKey by remember { mutableStateOf<String?>(null) }
     val colorScheme = MaterialTheme.colorScheme
@@ -152,144 +201,86 @@ fun HomeScreen(
     }
 
     if (showNotifications && notificationApi != null) {
-        LaunchedEffect(showNotifications) {
+        LaunchedEffect(showNotifications, notificationsReloadKey) {
+            notificationsLoading = true
+            notificationsError = null
             runCatching { notificationApi.listNotifications(limit = 30) }
                 .onSuccess { res ->
                     notifications = res.notifications
                     unreadCount = res.unreadCount
                 }
+                .onFailure {
+                    notificationsError = it.message ?: "خطا در دریافت اعلان‌ها"
+                }
+            notificationsLoading = false
         }
-        ModalBottomSheet(
-            onDismissRequest = { showNotifications = false },
-            containerColor = colorScheme.surfaceContainer,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                showNotifications = false
-                                onOpenProfile()
-                            }
-                            .padding(vertical = 4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.surfaceContainerHigh)
-                                .border(1.dp, colorScheme.primary.copy(alpha = 0.4f), CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (!userAvatarUrl.isNullOrBlank() || !userDisplayName.isNullOrBlank()) {
-                                MuseAvatarImage(
-                                    url = userAvatarUrl,
-                                    displayName = userDisplayName,
-                                    contentDescription = userDisplayName ?: "پروفایل",
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(Icons.Rounded.Person, contentDescription = "پروفایل", tint = colorScheme.onSurface)
-                            }
+        NotificationsSheet(
+            userAvatarUrl = userAvatarUrl,
+            userDisplayName = userDisplayName,
+            notifications = notifications,
+            unreadCount = unreadCount,
+            loading = notificationsLoading,
+            error = notificationsError,
+            onDismiss = { showNotifications = false },
+            onRetry = { notificationsReloadKey++ },
+            onOpenProfile = {
+                showNotifications = false
+                onOpenProfile()
+            },
+            onMarkAllRead = {
+                scope.launch {
+                    runCatching { notificationApi.markAllAsRead() }
+                        .onSuccess {
+                            unreadCount = 0
+                            notifications = notifications.map { it.copy(isRead = true) }
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = userDisplayName?.takeIf { it.isNotBlank() } ?: "حساب کاربری من",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = "مشاهده پروفایل و تنظیمات",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colorScheme.primary,
-                            )
-                        }
+                }
+            },
+            onNotificationClick = { item ->
+                if (!item.isRead && item.id.isNotBlank()) {
+                    notifications = notifications.map {
+                        if (it.id == item.id) it.copy(isRead = true) else it
                     }
-                    if (unreadCount > 0) {
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    runCatching { notificationApi.markAllAsRead() }
-                                    unreadCount = 0
-                                    notifications = notifications.map { it.copy(isRead = true) }
-                                }
-                            },
-                        ) {
-                            Text("خواندن همه", color = colorScheme.primary)
-                        }
+                    unreadCount = (unreadCount - 1).coerceAtLeast(0)
+                    scope.launch {
+                        runCatching { notificationApi.markAsRead(item.id) }
                     }
                 }
-                HorizontalDivider(color = colorScheme.outlineVariant)
-                Text(
-                    text = "اعلان‌ها",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (notifications.isEmpty()) {
-                    Text(
-                        text = "فعلاً اعلانی ندارید.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(vertical = 24.dp),
-                    )
-                } else {
-                    notifications.take(15).forEach { n ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (!n.isRead) colorScheme.primary.copy(alpha = 0.10f)
-                                    else Color.Transparent,
-                                )
-                                .clickable {
-                                    if (!n.isRead) {
-                                        scope.launch {
-                                            runCatching { notificationApi.markAsRead(n.id) }
-                                            notifications = notifications.map {
-                                                if (it.id == n.id) it.copy(isRead = true) else it
-                                            }
-                                            unreadCount = (unreadCount - 1).coerceAtLeast(0)
-                                        }
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = n.title,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = n.body,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                val entityType = item.entityType?.lowercase().orEmpty()
+                val entityId = item.entityId?.trim().orEmpty()
+                val kind = entityType.ifBlank { item.type.lowercase() }
+                when {
+                    kind.contains("track") || kind.contains("release") -> {
+                        if (entityId.isNotBlank() && onOpenTrack != null) {
+                            showNotifications = false
+                            onOpenTrack(entityId)
                         }
                     }
+                    kind.contains("album") -> {
+                        if (entityId.isNotBlank() && onOpenAlbum != null) {
+                            showNotifications = false
+                            onOpenAlbum(entityId)
+                        }
+                    }
+                    kind.contains("artist") -> {
+                        if (entityId.isNotBlank() && onOpenArtist != null) {
+                            showNotifications = false
+                            onOpenArtist(entityId)
+                        }
+                    }
+                    kind.contains("playlist") -> {
+                        if (entityId.isNotBlank() && onOpenPlaylist != null) {
+                            showNotifications = false
+                            onOpenPlaylist(entityId)
+                        }
+                    }
+                    kind.contains("profile") || kind.contains("user") || kind.contains("follow") || kind.contains("subscription") -> {
+                        showNotifications = false
+                        onOpenProfile()
+                    }
                 }
-                Spacer(Modifier.height(16.dp))
-            }
-        }
+            },
+        )
     }
 
     actionTrack?.let { t ->
@@ -493,6 +484,8 @@ fun HomeScreen(
             item(key = "home_offline_shelf") {
                 MuseOfflineShelf(
                     tracks = offlineTracks,
+                    cachedSizes = offlineTrackSizes,
+                    totalCachedBytes = totalOfflineBytes,
                     onPlayTrack = onPlayTrack,
                 )
             }
@@ -921,6 +914,7 @@ fun HomeScreen(
                         track = track,
                         isActive = track.id == currentTrackId,
                         isLiked = isLiked,
+                        subtitleBadge = if (offlineTrackSizes.containsKey(track.id)) "آفلاین" else null,
                         onToggleLike = if (!isGuest) {
                             { scope.launch { musicRepository.toggleLikeTrack(track) } }
                         } else null,
@@ -1201,6 +1195,297 @@ private fun SpotlightHeroCard(
                     contentDescription = "پخش",
                     tint = colorScheme.onPrimary,
                     modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NotificationsSheet(
+    userAvatarUrl: String?,
+    userDisplayName: String?,
+    notifications: List<NotificationItem>,
+    unreadCount: Int,
+    loading: Boolean,
+    error: String?,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onNotificationClick: (NotificationItem) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenProfile)
+                        .padding(vertical = 4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.surfaceContainerHigh)
+                            .border(1.dp, colorScheme.primary.copy(alpha = 0.4f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (!userAvatarUrl.isNullOrBlank() || !userDisplayName.isNullOrBlank()) {
+                            MuseAvatarImage(
+                                url = userAvatarUrl,
+                                displayName = userDisplayName,
+                                contentDescription = userDisplayName ?: "پروفایل",
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = "پروفایل",
+                                tint = colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = userDisplayName?.takeIf { it.isNotBlank() } ?: "حساب کاربری من",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "مشاهده پروفایل و تنظیمات",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.primary,
+                        )
+                    }
+                }
+                if (unreadCount > 0) {
+                    TextButton(
+                        onClick = onMarkAllRead,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = "همه خوانده شد",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colorScheme.primary,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "اعلان‌ها",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (unreadCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colorScheme.primaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = "$unreadCount خوانده‌نشده",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            when {
+                loading && notifications.isEmpty() -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    ) {
+                        repeat(3) {
+                            MuseShimmerBox(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(72.dp),
+                                shape = RoundedCornerShape(16.dp),
+                            )
+                        }
+                    }
+                }
+                error != null && notifications.isEmpty() -> {
+                    MuseErrorState(
+                        message = error,
+                        onRetry = onRetry,
+                    )
+                }
+                notifications.isEmpty() -> {
+                    MuseEmptyState(
+                        title = "فعلاً اعلانی ندارید",
+                        subtitle = "انتشار آهنگ جدید، دنبال‌شدن و پلی‌لیست‌های اشتراکی اینجا نمایش داده می‌شوند",
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp),
+                    ) {
+                        items(notifications, key = { "notif_${it.id}_${it.createdAt}" }) { item ->
+                            NotificationCard(
+                                item = item,
+                                onClick = { onNotificationClick(item) },
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun NotificationCard(
+    item: NotificationItem,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val kind = (item.entityType ?: item.type).lowercase()
+    val (icon, iconTint, iconBg) = when {
+        kind.contains("track") || kind.contains("release") || kind.contains("album") -> Triple(
+            Icons.Rounded.Album,
+            colorScheme.onPrimaryContainer,
+            colorScheme.primaryContainer,
+        )
+        kind.contains("follow") || kind.contains("user") || kind.contains("profile") -> Triple(
+            Icons.Rounded.PersonAdd,
+            colorScheme.onSecondaryContainer,
+            colorScheme.secondaryContainer,
+        )
+        kind.contains("playlist") -> Triple(
+            Icons.AutoMirrored.Rounded.QueueMusic,
+            colorScheme.onPrimaryContainer,
+            colorScheme.primaryContainer,
+        )
+        kind.contains("subscription") -> Triple(
+            Icons.Rounded.AutoAwesome,
+            colorScheme.onSecondaryContainer,
+            colorScheme.secondaryContainer,
+        )
+        else -> Triple(
+            Icons.Rounded.Notifications,
+            colorScheme.onSurfaceVariant,
+            colorScheme.surfaceContainerHigh,
+        )
+    }
+    val relativeTime = remember(item.createdAt) { formatPersianRelativeTime(item.createdAt) }
+    val cardBg = if (!item.isRead) {
+        colorScheme.primaryContainer.copy(alpha = 0.24f)
+    } else {
+        colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+    }
+    val borderColor = if (!item.isRead) {
+        colorScheme.primary.copy(alpha = 0.28f)
+    } else {
+        colorScheme.outlineVariant.copy(alpha = 0.5f)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(cardBg)
+            .border(1.dp, borderColor, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(iconBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.title.ifBlank { "اعلان جدید" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colorScheme.onSurface,
+                    fontWeight = if (!item.isRead) FontWeight.ExtraBold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!item.isRead) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.primary),
+                    )
+                }
+            }
+            if (item.body.isNotBlank()) {
+                Text(
+                    text = item.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (relativeTime.isNotBlank()) {
+                Text(
+                    text = relativeTime,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                 )
             }
         }

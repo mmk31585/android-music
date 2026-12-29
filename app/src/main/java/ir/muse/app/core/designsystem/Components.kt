@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -91,6 +93,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ir.muse.app.R
 import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.data.music.formatCachedBytes
 import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.Track
 import ir.muse.app.domain.model.avatarInitials
@@ -1063,9 +1066,17 @@ fun MuseOfflineShelf(
     tracks: List<Track>,
     onPlayTrack: (Track, List<Track>) -> Unit,
     modifier: Modifier = Modifier,
+    cachedSizes: Map<String, Long> = emptyMap(),
+    totalCachedBytes: Long = 0L,
+    onSeeAllClick: (() -> Unit)? = null,
 ) {
     if (tracks.isEmpty()) return
     val colorScheme = MaterialTheme.colorScheme
+    val computedTotal = if (totalCachedBytes > 0L) {
+        totalCachedBytes
+    } else {
+        cachedSizes.values.sum()
+    }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1082,54 +1093,299 @@ fun MuseOfflineShelf(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CloudDone,
-                    contentDescription = null,
-                    tint = colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = "آهنگ‌های آماده پخش آفلاین",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDone,
+                        contentDescription = null,
+                        tint = colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "آهنگ‌های آفلاین",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = buildString {
+                        append("${tracks.size} آهنگ")
+                        if (computedTotal > 0L) {
+                            append(" • ")
+                            append(formatCachedBytes(computedTotal))
+                        }
+                    }
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
-            Text(
-                text = "${tracks.size} آهنگ",
-                style = MaterialTheme.typography.labelSmall,
-                color = colorScheme.onSurfaceVariant,
-            )
+            if (onSeeAllClick != null) {
+                TextButton(
+                    onClick = onSeeAllClick,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("همه", color = colorScheme.primary)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = { onPlayTrack(tracks.first(), tracks) },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colorScheme.primary,
+                    contentColor = colorScheme.onPrimary,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("پخش همه", style = MaterialTheme.typography.labelLarge)
+            }
+            Button(
+                onClick = {
+                    val shuffled = tracks.shuffled()
+                    onPlayTrack(shuffled.first(), shuffled)
+                },
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colorScheme.surfaceContainerHigh,
+                    contentColor = colorScheme.onSurface,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("پخش تصادفی", style = MaterialTheme.typography.labelLarge)
+            }
         }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(tracks, key = { "offline_${it.id}" }) { track ->
+                val trackBytes = cachedSizes[track.id] ?: 0L
                 Box {
                     MuseTrackCard(
                         track = track,
                         onClick = { onPlayTrack(track, tracks) },
                     )
-                    Box(
+                    Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(10.dp)
-                            .size(24.dp)
                             .clip(CircleShape)
-                            .background(colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)),
-                        contentAlignment = Alignment.Center,
+                            .background(colorScheme.surfaceContainerLowest.copy(alpha = 0.90f))
+                            .border(1.dp, colorScheme.outlineVariant, CircleShape)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CloudDone,
                             contentDescription = "ذخیره‌شده برای پخش آفلاین",
                             tint = colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(12.dp),
                         )
+                        if (trackBytes > 0L) {
+                            Text(
+                                text = formatCachedBytes(trackBytes),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun MuseOfflineTracksView(
+    tracks: List<Track>,
+    cachedSizes: Map<String, Long>,
+    totalCachedBytes: Long,
+    currentTrackId: String?,
+    likedIds: Set<String> = emptySet(),
+    onPlayTrack: (Track, List<Track>) -> Unit,
+    onToggleLike: ((Track) -> Unit)? = null,
+    onMoreClick: ((Track) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val computedTotal = if (totalCachedBytes > 0L) totalCachedBytes else cachedSizes.values.sum()
+
+    if (tracks.isEmpty()) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudOff,
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(34.dp),
+                )
+            }
+            Text(
+                text = "هنوز آهنگی آفلاین ذخیره نشده",
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "آهنگ‌هایی که پخش می‌کنید به‌صورت خودکار در حافظه گوشی ذخیره می‌شوند تا بدون اینترنت هم قابل پخش باشند.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // Spotify-style offline summary header card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(colorScheme.surfaceContainer)
+                .border(1.dp, colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudDone,
+                        contentDescription = null,
+                        tint = colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "آهنگ‌های آفلاین",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colorScheme.onSurface,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    val summary = buildString {
+                        append("${tracks.size} آهنگ آماده پخش")
+                        if (computedTotal > 0L) {
+                            append(" • ")
+                            append(formatCachedBytes(computedTotal))
+                        }
+                    }
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = { onPlayTrack(tracks.first(), tracks) },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("پخش همه", style = MaterialTheme.typography.labelLarge)
+                }
+                Button(
+                    onClick = {
+                        val shuffled = tracks.shuffled()
+                        onPlayTrack(shuffled.first(), shuffled)
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colorScheme.surfaceContainerHigh,
+                        contentColor = colorScheme.onSurface,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("تصادفی", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
+        tracks.forEach { track ->
+            val trackBytes = cachedSizes[track.id] ?: 0L
+            val badge = if (trackBytes > 0L) {
+                "آفلاین • ${formatCachedBytes(trackBytes)}"
+            } else {
+                "آفلاین"
+            }
+            MuseTrackRow(
+                track = track,
+                isActive = track.id == currentTrackId,
+                isLiked = likedIds.contains(track.id),
+                onToggleLike = onToggleLike?.let { cb -> { cb(track) } },
+                onMoreClick = onMoreClick?.let { cb -> { cb(track) } },
+                onClick = { onPlayTrack(track, tracks) },
+                subtitleBadge = badge,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            )
         }
     }
 }

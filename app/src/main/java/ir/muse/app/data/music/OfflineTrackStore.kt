@@ -65,9 +65,28 @@ class OfflineTrackStore(
     private val _offlineTracks = MutableStateFlow<List<Track>>(emptyList())
     val offlineTracks: StateFlow<List<Track>> = _offlineTracks.asStateFlow()
 
+    private val _cachedBytesByTrack = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val cachedBytesByTrack: StateFlow<Map<String, Long>> = _cachedBytesByTrack.asStateFlow()
+
+    private val _totalCachedBytes = MutableStateFlow(0L)
+    val totalCachedBytes: StateFlow<Long> = _totalCachedBytes.asStateFlow()
+
     init {
         loadFromPrefs()
-        _offlineTracks.value = synchronized(lock) { computePlayableLocked() }
+        val initial = synchronized(lock) { computeSnapshotLocked() }
+        publishSnapshot(initial)
+    }
+
+    private data class OfflineSnapshot(
+        val tracks: List<Track>,
+        val bytesByTrack: Map<String, Long>,
+        val totalBytes: Long,
+    )
+
+    private fun publishSnapshot(snapshot: OfflineSnapshot) {
+        _offlineTracks.value = snapshot.tracks
+        _cachedBytesByTrack.value = snapshot.bytesByTrack
+        _totalCachedBytes.value = snapshot.totalBytes
     }
 
     private fun sanitizeStreamUrl(url: String?): String? {
@@ -111,7 +130,7 @@ class OfflineTrackStore(
         if (track.id.isBlank()) return
         val now = clockMs()
         val cachedNow = runCatching { cachedBytesProvider(track.id) }.getOrDefault(0L)
-        val playableList = synchronized(lock) {
+        val snapshot = synchronized(lock) {
             val existing = entries.remove(track.id)
             val entry = CachedTrackEntry(
                 id = track.id,
@@ -136,9 +155,9 @@ class OfflineTrackStore(
                 oldestIds.forEach { entries.remove(it) }
             }
             persistLocked()
-            computePlayableLocked()
+            computeSnapshotLocked()
         }
-        _offlineTracks.value = playableList
+        publishSnapshot(snapshot)
     }
 
     /**
@@ -146,7 +165,7 @@ class OfflineTrackStore(
      * Drops stale cachedBytes values if SimpleCache evicted the underlying audio file.
      */
     fun refresh(): List<Track> {
-        val playableList = synchronized(lock) {
+        val snapshot = synchronized(lock) {
             var changed = false
             val updated = entries.values.toList()
             updated.forEach { entry ->
@@ -159,20 +178,38 @@ class OfflineTrackStore(
             if (changed) {
                 persistLocked()
             }
-            computePlayableLocked()
+            computeSnapshotLocked()
         }
-        _offlineTracks.value = playableList
-        return playableList
+        publishSnapshot(snapshot)
+        return snapshot.tracks
     }
 
-    private fun computePlayableLocked(): List<Track> {
-        return entries.values
+    private fun computeSnapshotLocked(): OfflineSnapshot {
+        val playableEntries = entries.values
             .filter { it.cachedBytes >= minCachedBytes }
             .sortedByDescending { it.lastPlayedAtMs }
-            .map { it.toTrack() }
+        val tracks = playableEntries.map { it.toTrack() }
+        val bytesMap = LinkedHashMap<String, Long>(playableEntries.size)
+        var total = 0L
+        playableEntries.forEach { entry ->
+            bytesMap[entry.id] = entry.cachedBytes
+            total += entry.cachedBytes
+        }
+        return OfflineSnapshot(
+            tracks = tracks,
+            bytesByTrack = bytesMap,
+            totalBytes = total,
+        )
     }
 
     fun getPlayableTracks(): List<Track> = refresh()
+
+    fun getCachedBytes(trackId: String): Long {
+        if (trackId.isBlank()) return 0L
+        return synchronized(lock) { entries[trackId]?.cachedBytes ?: 0L }
+    }
+
+    fun getTotalCachedBytes(): Long = _totalCachedBytes.value
 
     fun isTrackCached(trackId: String): Boolean {
         if (trackId.isBlank()) return false
@@ -187,6 +224,16 @@ class OfflineTrackStore(
             entries.clear()
             prefs?.edit()?.remove(KEY_ENTRIES)?.apply()
         }
-        _offlineTracks.value = emptyList()
+        publishSnapshot(OfflineSnapshot(emptyList(), emptyMap(), 0L))
+    }
+}
+
+fun formatCachedBytes(bytes: Long): String {
+    val safe = bytes.coerceAtLeast(0L)
+    return when {
+        safe >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f GB", safe / (1024.0 * 1024.0 * 1024.0))
+        safe >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+        safe >= 1024L -> "${safe / 1024L} KB"
+        else -> "$safe B"
     }
 }

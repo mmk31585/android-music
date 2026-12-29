@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
@@ -61,22 +62,28 @@ import ir.muse.app.core.designsystem.MuseAddToPlaylistDialog
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
+import ir.muse.app.core.designsystem.MuseOfflineBanner
+import ir.muse.app.core.designsystem.MuseOfflineTracksView
 import ir.muse.app.core.designsystem.MusePlaylistCover
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.data.music.formatCachedBytes
 import ir.muse.app.domain.model.Album
 import ir.muse.app.domain.model.Artist
 import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.Track
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class LibraryTab(val label: String) {
     ALL("همه"),
+    OFFLINE("آفلاین"),
     PLAYLISTS("پلی‌لیست‌ها"),
     FAVORITES("موردعلاقه‌ها"),
     ARTISTS("هنرمندان"),
@@ -99,18 +106,23 @@ fun LibraryScreen(
     onStartRadio: ((Track) -> Unit)? = null,
     onOpenAlbum: ((String) -> Unit)? = null,
     onOpenTrack: ((Track) -> Unit)? = null,
+    isOnline: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val colorScheme = MaterialTheme.colorScheme
     val likedIds by musicRepository.likedTrackIds.collectAsState()
+    val offlineTracks by musicRepository.offlineTracks.collectAsState()
+    val offlineTrackSizes by musicRepository.offlineTrackSizes.collectAsState()
+    val totalOfflineBytes by musicRepository.totalOfflineBytes.collectAsState()
     var actionTrack by remember { mutableStateOf<Track?>(null) }
     var playlistDialogTrack by remember { mutableStateOf<Track?>(null) }
     var activeTab by remember { mutableStateOf(LibraryTab.ALL) }
     var likedTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+    var playlists by remember { mutableStateOf<List<Playlist>>(if (isGuest) emptyList() else musicRepository.getCachedPlaylists()) }
     var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
-    var loading by remember { mutableStateOf(!isGuest) }
+    var loading by remember { mutableStateOf(!isGuest && playlists.isEmpty()) }
+    var isOfflineFallback by remember { mutableStateOf(!isOnline) }
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -139,18 +151,28 @@ fun LibraryScreen(
         )
     }
 
-    LaunchedEffect(isGuest, reloadKey) {
+    LaunchedEffect(isGuest, reloadKey, isOnline) {
+        withContext(Dispatchers.IO) {
+            musicRepository.refreshOfflineTracks()
+        }
         if (isGuest) {
             likedTracks = emptyList()
             playlists = emptyList()
             artists = emptyList()
             albums = emptyList()
             error = null
+            isOfflineFallback = !isOnline
             loading = false
             return@LaunchedEffect
         }
-        loading = true
+        // Stale-while-revalidate: hydrate cached playlists immediately so Library never blanks out offline
+        val cachedPlaylists = musicRepository.getCachedPlaylists()
+        if (cachedPlaylists.isNotEmpty() && playlists.isEmpty()) {
+            playlists = cachedPlaylists
+        }
+        loading = playlists.isEmpty() && likedTracks.isEmpty() && artists.isEmpty() && albums.isEmpty()
         error = null
+        isOfflineFallback = !isOnline
         coroutineScope {
             val likesDef = async { musicRepository.getLikedTracks() }
             val plDef = async { musicRepository.getMyPlaylists() }
@@ -167,8 +189,15 @@ fun LibraryScreen(
             arRes.onSuccess { artists = it }
             alRes.onSuccess { albums = it }
 
+            val allRemoteFailed = likesRes.isFailure && arRes.isFailure && alRes.isFailure
+            if (!isOnline || allRemoteFailed) {
+                isOfflineFallback = true
+            }
             if (likesRes.isFailure && plRes.isFailure && arRes.isFailure && alRes.isFailure) {
-                error = likesRes.exceptionOrNull()?.message ?: "خطا در دریافت کتابخانه"
+                // Only show an error screen if there is truly no cached playlist or offline audio content
+                if (playlists.isEmpty() && offlineTracks.isEmpty()) {
+                    error = likesRes.exceptionOrNull()?.message ?: "خطا در دریافت کتابخانه"
+                }
             }
         }
         loading = false
@@ -326,6 +355,7 @@ fun LibraryScreen(
                         val selected = tab == activeTab
                         val count = when (tab) {
                             LibraryTab.ALL -> 0
+                            LibraryTab.OFFLINE -> offlineTracks.size
                             LibraryTab.PLAYLISTS -> playlists.size
                             LibraryTab.FAVORITES -> maxOf(likedIds.size, likedTracks.size)
                             LibraryTab.ARTISTS -> artists.size
@@ -364,8 +394,15 @@ fun LibraryScreen(
                     }
                 }
 
+                if (isOfflineFallback && activeTab != LibraryTab.OFFLINE) {
+                    MuseOfflineBanner(
+                        onRetry = { reloadKey++ },
+                        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                    )
+                }
+
                 when {
-                    loading -> {
+                    loading && activeTab != LibraryTab.OFFLINE -> {
                         Column(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -376,7 +413,7 @@ fun LibraryScreen(
                         }
                     }
 
-                    error != null -> {
+                    error != null && activeTab != LibraryTab.OFFLINE && playlists.isEmpty() && offlineTracks.isEmpty() -> {
                         MuseErrorState(message = error!!, onRetry = { reloadKey++ })
                     }
 
@@ -388,9 +425,30 @@ fun LibraryScreen(
                             modifier = Modifier.weight(1f),
                         ) { tab ->
                             when (tab) {
+                                LibraryTab.OFFLINE -> {
+                                    LazyColumn(
+                                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        item(key = "offline_full_view") {
+                                            MuseOfflineTracksView(
+                                                tracks = offlineTracks,
+                                                cachedSizes = offlineTrackSizes,
+                                                totalCachedBytes = totalOfflineBytes,
+                                                currentTrackId = currentTrackId,
+                                                likedIds = likedIds,
+                                                onPlayTrack = onPlayTrack,
+                                                onToggleLike = { t -> scope.launch { musicRepository.toggleLikeTrack(t) } },
+                                                onMoreClick = { t -> actionTrack = t },
+                                            )
+                                        }
+                                    }
+                                }
+
                                 LibraryTab.ALL -> {
                                     val likedCount = maxOf(likedIds.size, likedTracks.size)
                                     val hasAnyContent = likedCount > 0 ||
+                                        offlineTracks.isNotEmpty() ||
                                         playlists.isNotEmpty() ||
                                         artists.isNotEmpty() ||
                                         albums.isNotEmpty()
@@ -399,6 +457,17 @@ fun LibraryScreen(
                                         contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
+                                        // 0) Offline tracks quick entry card
+                                        if (offlineTracks.isNotEmpty()) {
+                                            item(key = "offline_summary_row") {
+                                                OfflinePlaylistRow(
+                                                    count = offlineTracks.size,
+                                                    totalBytes = totalOfflineBytes,
+                                                    onClick = { activeTab = LibraryTab.OFFLINE },
+                                                )
+                                            }
+                                        }
+
                                         // 1) Liked tracks preview
                                         item(key = "all_favorites_header") {
                                             MuseSectionHeader(
@@ -686,6 +755,61 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OfflinePlaylistRow(
+    count: Int,
+    totalBytes: Long,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(MaterialTheme.shapes.large)
+                .background(colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CloudDone,
+                contentDescription = "آهنگ‌های آفلاین",
+                tint = colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "آهنگ‌های آفلاین",
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = buildString {
+                append("$count آهنگ آماده پخش")
+                if (totalBytes > 0L) {
+                    append(" • ")
+                    append(formatCachedBytes(totalBytes))
+                }
+            }
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

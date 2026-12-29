@@ -67,5 +67,31 @@ class OfflineTrackStoreTest {
         store.clear()
         assertEquals(0, store.indexedCount())
         assertTrue(store.offlineTracks.value.isEmpty())
+        assertEquals(0L, store.getTotalCachedBytes())
+        assertTrue(store.cachedBytesByTrack.value.isEmpty())
+    }
+
+    @Test
+    fun `exposes per-track cached bytes and total cached size`() {
+        val cacheBytes = mapOf(
+            "t1" to 4L * 1024L * 1024L,
+            "t2" to 512L * 1024L,
+            "t3" to 10L * 1024L, // below minCachedBytes threshold
+        )
+        val store = OfflineTrackStore(
+            prefs = null,
+            cachedBytesProvider = { cacheBytes[it] ?: 0L },
+            minCachedBytes = 32L * 1024L,
+        )
+
+        store.recordPlayed(Track(id = "t1", title = "One"))
+        store.recordPlayed(Track(id = "t2", title = "Two"))
+        store.recordPlayed(Track(id = "t3", title = "Three"))
+
+        assertEquals(4L * 1024L * 1024L, store.getCachedBytes("t1"))
+        assertEquals(512L * 1024L, store.cachedBytesByTrack.value["t2"])
+        assertEquals((4L * 1024L * 1024L) + (512L * 1024L), store.getTotalCachedBytes())
+        assertEquals("4.0 MB", formatCachedBytes(4L * 1024L * 1024L))
+        assertEquals("512 KB", formatCachedBytes(512L * 1024L))
     }
 }

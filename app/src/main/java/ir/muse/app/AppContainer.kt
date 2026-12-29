@@ -18,6 +18,8 @@ import ir.muse.app.data.auth.AuthRepository
 import ir.muse.app.data.music.MusicApi
 import ir.muse.app.data.music.MusicRepository
 import ir.muse.app.data.music.NotificationApi
+import ir.muse.app.data.music.OfflineLyricsStore
+import ir.muse.app.data.music.OfflinePlaylistStore
 import ir.muse.app.data.music.OfflineTrackStore
 import ir.muse.app.data.onboarding.OnboardingApi
 import ir.muse.app.feature.party.PartyApi
@@ -189,10 +191,22 @@ class AppContainer(context: Context) {
     val partyApi: PartyApi = retrofit.create(PartyApi::class.java)
     val notificationApi: NotificationApi = retrofit.create(NotificationApi::class.java)
 
+    val offlineLyricsStore: OfflineLyricsStore by lazy {
+        val prefs = appContext.getSharedPreferences(OfflineLyricsStore.PREFS_NAME, Context.MODE_PRIVATE)
+        OfflineLyricsStore(prefs = prefs, json = json)
+    }
+
+    val offlinePlaylistStore: OfflinePlaylistStore by lazy {
+        val prefs = appContext.getSharedPreferences(OfflinePlaylistStore.PREFS_NAME, Context.MODE_PRIVATE)
+        OfflinePlaylistStore(prefs = prefs, json = json)
+    }
+
     val musicRepository = MusicRepository(
         api = musicApi,
         apiBaseUrl = BuildConfig.API_BASE_URL,
         offlineTrackStore = offlineTrackStore,
+        offlineLyricsStore = offlineLyricsStore,
+        offlinePlaylistStore = offlinePlaylistStore,
     )
 
     val playbackController = PlaybackController(
