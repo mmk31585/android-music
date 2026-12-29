@@ -17,11 +17,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
+import retrofit2.HttpException
 
 data class NewReleasesPage(
     val items: List<Track>,
     val hasMore: Boolean,
     val nextCursor: String?,
+)
+
+data class ArtistDetailData(
+    val artist: Artist,
+    val topTracks: List<Track>,
+    val albums: List<Album> = emptyList(),
+    val similarArtists: List<Artist> = emptyList(),
 )
 
 class MusicRepository(
@@ -32,8 +40,11 @@ class MusicRepository(
     private val lyricsCache = ConcurrentHashMap<String, Lyrics>()
     private val trackMetaCache = ConcurrentHashMap<String, Track>()
     private val pendingLikeTrackIds = ConcurrentHashMap.newKeySet<String>()
+    private val pendingFollowArtistIds = ConcurrentHashMap.newKeySet<String>()
     private val _likedTrackIds = MutableStateFlow<Set<String>>(emptySet())
     val likedTrackIds: StateFlow<Set<String>> = _likedTrackIds.asStateFlow()
+    private val _followedArtistIds = MutableStateFlow<Set<String>>(emptySet())
+    val followedArtistIds: StateFlow<Set<String>> = _followedArtistIds.asStateFlow()
     private val emptyOfflineTracks = MutableStateFlow<List<Track>>(emptyList())
     val offlineTracks: StateFlow<List<Track>>
         get() = offlineTrackStore?.offlineTracks ?: emptyOfflineTracks
@@ -66,8 +77,11 @@ class MusicRepository(
 
     fun isTrackLiked(trackId: String): Boolean = _likedTrackIds.value.contains(trackId)
 
+    fun isArtistFollowed(artistId: String): Boolean = _followedArtistIds.value.contains(artistId)
+
     fun clearSessionData() {
         _likedTrackIds.value = emptySet()
+        _followedArtistIds.value = emptySet()
         cachedHomeFeed = null
         trackMetaCache.clear()
     }
@@ -153,20 +167,51 @@ class MusicRepository(
     }
 
     private fun ArtistDto.toDomain(): Artist = Artist(
-        id = id,
+        id = resolvedId(),
         name = name,
-        imageUrl = (imageUrlSnake ?: imageUrl ?: avatarUrlSnake ?: avatarUrl)?.let { normalizeUrl(it) },
+        imageUrl = listOfNotNull(
+            imageUrlSnake,
+            imageUrl,
+            avatarUrlSnake,
+            avatarUrl,
+            coverUrlSnake,
+            coverUrl,
+        ).firstOrNull { it.isNotBlank() }?.let { normalizeUrl(it) },
         bio = bio,
         followersCount = followersCount,
+        monthlyListeners = monthlyListeners,
+        isVerified = isVerified,
     )
 
     private fun AlbumDto.toDomain(): Album = Album(
-        id = id,
+        id = resolvedId(),
         title = title,
-        artistName = artistNameSnake ?: artistName.orEmpty(),
-        coverUrl = (coverUrlSnake ?: coverUrl)?.let { normalizeUrl(it) },
-        releaseYear = releaseYear,
+        artistId = listOfNotNull(artistIdSnake, artistId).firstOrNull { it.isNotBlank() }.orEmpty(),
+        artistName = listOfNotNull(artistNameSnake, artistName).firstOrNull { it.isNotBlank() }.orEmpty(),
+        coverUrl = listOfNotNull(coverUrlSnake, coverUrl).firstOrNull { it.isNotBlank() }?.let { normalizeUrl(it) },
+        releaseYear = releaseYear ?: releaseDateSnake?.take(4)?.toIntOrNull(),
+        albumType = (albumTypeSnake ?: albumType)?.takeIf { it.isNotBlank() } ?: "album",
     )
+
+    private fun LikedTrackDto.toDomainOrNull(): Track? {
+        val resolvedId = resolvedTrackId()
+        if (resolvedId.isBlank() || title.isBlank()) return null
+        val rawAudio = audioUrlSnake?.takeIf { it.isNotBlank() && !isPresignedUrl(it) }
+        val resolvedStream = rawAudio?.let { normalizeUrl(it) }
+            ?: "${apiBaseUrl.trimEnd('/')}/player/tracks/$resolvedId/stream"
+        return Track(
+            id = resolvedId,
+            title = title,
+            artistId = artistIdSnake.orEmpty(),
+            artistName = artistNameSnake.orEmpty(),
+            albumId = albumIdSnake.orEmpty(),
+            albumTitle = albumTitleSnake?.takeIf { it.isNotBlank() },
+            coverUrl = coverUrlSnake?.takeIf { it.isNotBlank() }?.let { normalizeUrl(it) },
+            durationSeconds = durationSeconds ?: 0,
+            streamUrl = resolvedStream,
+            isLiked = true,
+        )
+    }
 
     private fun PlaylistDto.toDomain(): Playlist {
         val mappedTracks = tracks.mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
@@ -491,6 +536,60 @@ class MusicRepository(
         domain
     }
 
+    /**
+     * Resolves full track details resiliently across player and catalog endpoints.
+     * Falls back to [seedTrack] or cached metadata when remote endpoints fail (e.g.
+     * private/no-audio tracks where `/player/tracks/{id}` returns 404/403).
+     */
+    suspend fun getTrackDetail(trackId: String, seedTrack: Track? = null): Result<Track> = runCatching {
+        val cleanId = trackId.trim().ifBlank { seedTrack?.id?.trim().orEmpty() }
+        if (cleanId.isBlank()) {
+            return@runCatching seedTrack ?: error("شناسه آهنگ نامعتبر است.")
+        }
+
+        val playback = runCatching { api.getPlaybackTrack(cleanId).data?.toDomainOrNull() }.getOrNull()
+        val catalog = if (playback == null || playback.artistId.isBlank() || playback.albumId.isBlank() || playback.coverUrl.isNullOrBlank()) {
+            runCatching { api.getCatalogTrack(cleanId).toDomainOrNull() }.getOrNull()
+        } else {
+            null
+        }
+
+        val merged = when {
+            playback != null && catalog != null -> playback.copy(
+                title = playback.title.ifBlank { catalog.title },
+                artistId = playback.artistId.ifBlank { catalog.artistId },
+                artistName = playback.artistName.ifBlank { catalog.artistName },
+                albumId = playback.albumId.ifBlank { catalog.albumId },
+                albumTitle = playback.albumTitle ?: catalog.albumTitle,
+                coverUrl = playback.coverUrl ?: catalog.coverUrl,
+                durationSeconds = if (playback.durationSeconds > 0) playback.durationSeconds else catalog.durationSeconds,
+                streamUrl = playback.streamUrl?.takeIf { it.isNotBlank() } ?: catalog.streamUrl,
+                isLiked = _likedTrackIds.value.contains(cleanId),
+            )
+            playback != null -> playback.copy(isLiked = _likedTrackIds.value.contains(cleanId))
+            catalog != null -> catalog.copy(isLiked = _likedTrackIds.value.contains(cleanId))
+            else -> null
+        }
+
+        val resolved = merged?.let { fresh ->
+            if (seedTrack == null) fresh else fresh.copy(
+                title = fresh.title.ifBlank { seedTrack.title },
+                artistId = fresh.artistId.ifBlank { seedTrack.artistId },
+                artistName = fresh.artistName.ifBlank { seedTrack.artistName },
+                albumId = fresh.albumId.ifBlank { seedTrack.albumId },
+                albumTitle = fresh.albumTitle ?: seedTrack.albumTitle,
+                coverUrl = fresh.coverUrl ?: seedTrack.coverUrl,
+                durationSeconds = if (fresh.durationSeconds > 0) fresh.durationSeconds else seedTrack.durationSeconds,
+                streamUrl = fresh.streamUrl?.takeIf { it.isNotBlank() } ?: seedTrack.streamUrl,
+            )
+        } ?: trackMetaCache[cleanId] ?: seedTrack ?: error("آهنگ یافت نشد.")
+
+        if (resolved.id.isNotBlank()) {
+            trackMetaCache[resolved.id] = resolved
+        }
+        resolved
+    }
+
     suspend fun getLyrics(trackId: String): Result<Lyrics> = runCatching {
         lyricsCache[trackId]?.let { return@runCatching it }
         val dto = api.getTrackLyrics(trackId).data
@@ -539,27 +638,90 @@ class MusicRepository(
     }
 
     suspend fun getArtistDetail(artistId: String): Result<Pair<Artist, List<Track>>> = runCatching {
+        val cleanId = artistId.trim()
+        require(cleanId.isNotBlank()) { "شناسه هنرمند نامعتبر است." }
         coroutineScope {
-            val artist = async { api.getArtist(artistId).toDomain() }
-            val tracks = async { api.getArtistTopTracks(artistId).mapNotNull { it.toDomainOrNull() }.distinctBy { it.id } }
+            val artist = async { api.getArtist(cleanId).toDomain() }
+            val tracks = async { api.getArtistTopTracks(cleanId).mapNotNull { it.toDomainOrNull() }.distinctBy { it.id } }
             artist.await() to tracks.await()
         }
     }
 
+    suspend fun getArtistDetailFull(artistId: String): Result<ArtistDetailData> = runCatching {
+        val cleanId = artistId.trim()
+        require(cleanId.isNotBlank()) { "شناسه هنرمند نامعتبر است." }
+        coroutineScope {
+            val artistDef = async { api.getArtist(cleanId).toDomain() }
+            val topTracksDef = async {
+                runCatching {
+                    api.getArtistTopTracks(cleanId)
+                        .mapNotNull { it.toDomainOrNull() }
+                        .distinctBy { it.id }
+                }.getOrDefault(emptyList())
+            }
+            val albumsDef = async {
+                runCatching {
+                    api.getArtistAlbums(cleanId)
+                        .map { it.toDomain() }
+                        .filter { it.id.isNotBlank() }
+                }.getOrDefault(emptyList())
+            }
+            val singlesDef = async {
+                runCatching {
+                    api.getArtistSingles(cleanId)
+                        .map { it.toDomain() }
+                        .filter { it.id.isNotBlank() }
+                }.getOrDefault(emptyList())
+            }
+            val relatedDef = async {
+                runCatching {
+                    api.getRelatedArtists(cleanId)
+                        .map { it.toDomain() }
+                        .filter { it.id.isNotBlank() && it.id != cleanId }
+                        .distinctBy { it.id }
+                }.getOrDefault(emptyList())
+            }
+
+            val artist = artistDef.await()
+            val topTracks = topTracksDef.await().map { track ->
+                track.copy(
+                    artistId = track.artistId.ifBlank { artist.id },
+                    artistName = track.artistName.ifBlank { artist.name },
+                )
+            }
+            val releases = (albumsDef.await() + singlesDef.await()).distinctBy { it.id }
+            ArtistDetailData(
+                artist = artist,
+                topTracks = topTracks,
+                albums = releases,
+                similarArtists = relatedDef.await(),
+            )
+        }
+    }
+
     suspend fun getLikedTracks(): Result<List<Track>> = runCatching {
-        val ids = api.getLikedTracks(limit = 100).data.orEmpty()
-            .map { it.trackId }
-            .filter { it.isNotBlank() }
-            .distinct()
+        val dtos = api.getLikedTracks(limit = 100).data.orEmpty()
+        val ids = dtos.map { it.resolvedTrackId() }.filter { it.isNotBlank() }.distinct()
         _likedTrackIds.value = ids.toSet()
         if (ids.isEmpty()) return@runCatching emptyList()
         coroutineScope {
-            ids.map { id ->
-                async {
-                    resolvePlaybackTrack(id).getOrNull()?.copy(isLiked = true)
-                }
-            }.awaitAll().filterNotNull()
+            dtos
+                .filter { it.resolvedTrackId().isNotBlank() }
+                .distinctBy { it.resolvedTrackId() }
+                .map { dto ->
+                    async {
+                        dto.toDomainOrNull()
+                            ?: resolvePlaybackTrack(dto.resolvedTrackId()).getOrNull()?.copy(isLiked = true)
+                    }
+                }.awaitAll().filterNotNull()
         }
+    }
+
+    suspend fun getLikedAlbums(): Result<List<Album>> = runCatching {
+        api.getLikedAlbums(limit = 100).data.orEmpty()
+            .map { it.toDomain() }
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
     }
 
     suspend fun getRecentlyPlayed(limit: Int = 30): Result<List<Track>> = runCatching {
@@ -605,7 +767,12 @@ class MusicRepository(
     }
 
     suspend fun getFollowedArtists(): Result<List<Artist>> = runCatching {
-        api.getFollowedArtists().data.orEmpty().map { it.toDomain() }
+        val list = api.getFollowedArtists(limit = 100).data.orEmpty()
+            .map { it.toDomain() }
+            .filter { it.id.isNotBlank() }
+            .distinctBy { it.id }
+        _followedArtistIds.value = list.map { it.id }.toSet()
+        list
     }
 
     suspend fun getMyPlaylists(): Result<List<Playlist>> = runCatching {
@@ -699,13 +866,52 @@ class MusicRepository(
         Unit
     }
 
-    suspend fun toggleFollowArtist(artistId: String, currentlyFollowing: Boolean): Result<Boolean> = runCatching {
-        if (currentlyFollowing) {
-            api.unfollowArtist(artistId)
-            false
-        } else {
-            api.followArtist(FollowArtistBody(artistId))
-            true
+    suspend fun toggleFollowArtist(artistId: String, currentlyFollowing: Boolean): Result<Boolean> {
+        val cleanId = artistId.trim()
+        if (cleanId.isBlank()) {
+            return Result.failure(IllegalArgumentException("شناسه هنرمند نامعتبر است."))
+        }
+        if (!pendingFollowArtistIds.add(cleanId)) {
+            return Result.success(_followedArtistIds.value.contains(cleanId))
+        }
+        val prevIds = _followedArtistIds.value
+        val nextFollowing = !currentlyFollowing
+        _followedArtistIds.value = if (nextFollowing) prevIds + cleanId else prevIds - cleanId
+
+        return try {
+            runCatching {
+                if (currentlyFollowing) {
+                    val res = try {
+                        api.unfollowArtist(cleanId)
+                    } catch (http: HttpException) {
+                        // Treat 404 on DELETE as already unfollowed (idempotent sync).
+                        if (http.code() == 404) {
+                            return@runCatching false
+                        }
+                        throw http
+                    }
+                    if (!res.success) {
+                        error(res.message ?: "خطا در لغو دنبال کردن هنرمند")
+                    }
+                    false
+                } else {
+                    val res = api.followArtist(FollowArtistBody(cleanId))
+                    if (!res.success) {
+                        error(res.message ?: "خطا در دنبال کردن هنرمند")
+                    }
+                    true
+                }
+            }.onSuccess { resultState ->
+                _followedArtistIds.value = if (resultState) {
+                    _followedArtistIds.value + cleanId
+                } else {
+                    _followedArtistIds.value - cleanId
+                }
+            }.onFailure {
+                _followedArtistIds.value = prevIds
+            }
+        } finally {
+            pendingFollowArtistIds.remove(cleanId)
         }
     }
 }

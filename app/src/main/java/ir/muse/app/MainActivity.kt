@@ -255,11 +255,14 @@ private fun MuseAppRoot(
     LaunchedEffect(deepLinkTrackId) {
         val targetId = deepLinkTrackId ?: return@LaunchedEffect
         onDeepLinkConsumed()
-        showPlayer = true
-        container.musicRepository.resolvePlaybackTrack(targetId).onSuccess { track ->
-            container.playbackController.playTrack(track)
-            showPlayer = true
-        }
+        container.musicRepository.resolvePlaybackTrack(targetId)
+            .onSuccess { track ->
+                container.playbackController.playTrack(track)
+                showPlayer = true
+            }
+            .onFailure {
+                pushDetail(DetailTarget.Track(targetId))
+            }
     }
     var showProfile by remember { mutableStateOf(false) }
     var showParty by remember { mutableStateOf(false) }
@@ -297,6 +300,7 @@ private fun MuseAppRoot(
         if (authState is AuthState.Authenticated) {
             container.deviceSyncManager.start()
             launch { container.musicRepository.getLikedTracks() }
+            launch { container.musicRepository.getFollowedArtists() }
         } else if (authState is AuthState.Unauthenticated) {
             container.deviceSyncManager.stop()
             container.musicRepository.clearSessionData()
@@ -605,6 +609,7 @@ private fun MuseAppRoot(
                                         onStartRadio = { container.playbackController.startTrackRadio(it) },
                                         onOpenArtist = { pushDetail(DetailTarget.Artist(it)) },
                                         onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },
+                                        onOpenTrack = { pushDetail(DetailTarget.Track(it.id, it)) },
                                     )
                                 } else {
                                     when (activeTab) {
@@ -656,6 +661,7 @@ private fun MuseAppRoot(
                                             onAddToQueue = { container.playbackController.addToQueue(it) },
                                             onStartRadio = { container.playbackController.startTrackRadio(it) },
                                             onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },
+                                            onOpenTrack = { pushDetail(DetailTarget.Track(it.id, it)) },
                                         )
                                     }
                                 }

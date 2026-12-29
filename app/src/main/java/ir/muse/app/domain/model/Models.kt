@@ -129,9 +129,11 @@ data class Track(
 data class Album(
     val id: String,
     val title: String,
+    val artistId: String = "",
     val artistName: String = "",
     val coverUrl: String? = null,
     val releaseYear: Int? = null,
+    val albumType: String = "album",
 )
 
 data class Artist(
@@ -140,6 +142,8 @@ data class Artist(
     val imageUrl: String? = null,
     val bio: String? = null,
     val followersCount: Int = 0,
+    val monthlyListeners: Long = 0L,
+    val isVerified: Boolean = false,
 )
 
 data class Playlist(

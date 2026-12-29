@@ -9,6 +9,7 @@ import ir.muse.app.domain.model.PlaybackState
 import ir.muse.app.domain.model.RepeatMode
 import ir.muse.app.domain.model.ShuffleMode
 import ir.muse.app.playback.controller.PlaybackController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -17,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -128,6 +130,7 @@ class DeviceSyncManager(
     private var active = false
     private var sessionDeviceId: String? = null
     private var ws: WebSocket? = null
+    private val wsConnected = MutableStateFlow(false)
     private var connectJob: Job? = null
     private var heartbeatJob: Job? = null
     private var stateBroadcastJob: Job? = null
@@ -208,6 +211,7 @@ class DeviceSyncManager(
     fun start() {
         if (active) return
         active = true
+        wsConnected.value = false
         connectJob = scope.launch {
             runCatching {
                 api.registerDevice(
@@ -224,20 +228,19 @@ class DeviceSyncManager(
             connectLoop()
         }
         restPollJob = scope.launch {
-            while (active) {
-                runCatching {
-                    val cmds = api.pollCommands(deviceId).data.orEmpty()
-                    cmds.forEach { cmd ->
-                        scope.launch(Dispatchers.Main.immediate) {
-                            if (cmd.command == "TRANSFER") {
-                                handleTransfer(cmd.transferId, deviceId, cmd.payload)
-                            } else {
-                                applyRemoteCommand(cmd.command, cmd.payload ?: buildJsonObject {})
-                            }
-                        }
+            wsConnected.collectLatest { connected ->
+                if (!connected) {
+                    while (active) {
+                        pollRemoteCommands()
+                        delay(REST_POLL_FALLBACK_INTERVAL_MS)
+                    }
+                } else {
+                    // Safety-net low-frequency poll for serverless REST relay while WS is healthy.
+                    while (active) {
+                        delay(REST_POLL_CONNECTED_INTERVAL_MS)
+                        if (active) pollRemoteCommands()
                     }
                 }
-                delay(3_000L)
             }
         }
         stateBroadcastJob = scope.launch {
@@ -258,12 +261,32 @@ class DeviceSyncManager(
         heartbeatJob?.cancel()
         stateBroadcastJob?.cancel()
         restPollJob?.cancel()
+        wsConnected.value = false
         connectJob = null
         heartbeatJob = null
         stateBroadcastJob = null
         restPollJob = null
         ws?.close(1000, "logout")
         ws = null
+    }
+
+    private suspend fun pollRemoteCommands() {
+        val cmds = try {
+            api.pollCommands(deviceId).data.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            return
+        }
+        cmds.forEach { cmd ->
+            scope.launch(Dispatchers.Main.immediate) {
+                if (cmd.command == "TRANSFER") {
+                    handleTransfer(cmd.transferId, deviceId, cmd.payload)
+                } else {
+                    applyRemoteCommand(cmd.command, cmd.payload ?: buildJsonObject {})
+                }
+            }
+        }
     }
 
     private suspend fun connectLoop() {
@@ -283,6 +306,7 @@ class DeviceSyncManager(
                 object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         backoffMs = 2_000L
+                        if (active) wsConnected.value = true
                         Log.i("MuseDeviceSync", "Connected as $deviceId")
                         startHeartbeat(webSocket)
                         playbackController.state.value.takeIf { it.currentTrack != null }?.let {
@@ -297,12 +321,14 @@ class DeviceSyncManager(
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                         Log.w("MuseDeviceSync", "WS failure: ${t.message}")
                         heartbeatJob?.cancel()
+                        wsConnected.value = false
                         ws = null
                         closed.complete(Unit)
                     }
 
                     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                         heartbeatJob?.cancel()
+                        wsConnected.value = false
                         ws = null
                         closed.complete(Unit)
                     }
@@ -572,5 +598,10 @@ class DeviceSyncManager(
                 runCatching { api.postPlaybackState(statePayload) }
             }
         }
+    }
+
+    companion object {
+        private const val REST_POLL_FALLBACK_INTERVAL_MS = 3_000L
+        private const val REST_POLL_CONNECTED_INTERVAL_MS = 30_000L
     }
 }

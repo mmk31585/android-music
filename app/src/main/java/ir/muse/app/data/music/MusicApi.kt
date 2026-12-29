@@ -90,25 +90,57 @@ data class TrackDto(
 @Serializable
 data class ArtistDto(
     val id: String = "",
+    @SerialName("artist_id") val artistIdSnake: String? = null,
+    val artistId: String? = null,
     val name: String = "",
     @SerialName("image_url") val imageUrlSnake: String? = null,
     val imageUrl: String? = null,
     @SerialName("avatar_url") val avatarUrlSnake: String? = null,
     val avatarUrl: String? = null,
+    @SerialName("cover_url") val coverUrlSnake: String? = null,
+    val coverUrl: String? = null,
     val bio: String? = null,
     @SerialName("followers_count") val followersCount: Int = 0,
-)
+    @SerialName("monthly_listeners") val monthlyListeners: Long = 0L,
+    @SerialName("is_verified") val isVerified: Boolean = false,
+    @SerialName("is_following") val isFollowing: Boolean? = null,
+) {
+    /**
+     * Resolves the canonical artist ID across catalog (`id`) and library (`artist_id`) payloads.
+     */
+    fun resolvedId(): String =
+        listOf(id, artistIdSnake, artistId)
+            .firstOrNull { !it.isNullOrBlank() }
+            ?.trim()
+            .orEmpty()
+}
 
 @Serializable
 data class AlbumDto(
     val id: String = "",
+    @SerialName("album_id") val albumIdSnake: String? = null,
+    val albumId: String? = null,
     val title: String = "",
+    @SerialName("artist_id") val artistIdSnake: String? = null,
+    val artistId: String? = null,
     @SerialName("artist_name") val artistNameSnake: String? = null,
     val artistName: String? = null,
     @SerialName("cover_url") val coverUrlSnake: String? = null,
     val coverUrl: String? = null,
     @SerialName("release_year") val releaseYear: Int? = null,
-)
+    @SerialName("release_date") val releaseDateSnake: String? = null,
+    @SerialName("album_type") val albumTypeSnake: String? = null,
+    val albumType: String? = null,
+) {
+    /**
+     * Resolves the canonical album ID across catalog (`id`) and library (`album_id`) payloads.
+     */
+    fun resolvedId(): String =
+        listOf(id, albumIdSnake, albumId)
+            .firstOrNull { !it.isNullOrBlank() }
+            ?.trim()
+            .orEmpty()
+}
 
 @Serializable
 data class PlaylistDto(
@@ -157,11 +189,30 @@ data class LyricsDto(
 @Serializable
 data class LikedTrackDto(
     @SerialName("track_id") val trackId: String = "",
+    val id: String = "",
+    val title: String = "",
+    @SerialName("artist_id") val artistIdSnake: String? = null,
+    @SerialName("artist_name") val artistNameSnake: String? = null,
+    @SerialName("album_id") val albumIdSnake: String? = null,
+    @SerialName("album_title") val albumTitleSnake: String? = null,
+    @SerialName("cover_url") val coverUrlSnake: String? = null,
+    @SerialName("audio_url") val audioUrlSnake: String? = null,
+    @SerialName("duration_seconds") val durationSeconds: Int? = null,
     @SerialName("created_at") val createdAt: String? = null,
-)
+    @SerialName("added_at") val addedAt: String? = null,
+) {
+    fun resolvedTrackId(): String =
+        listOf(trackId, id)
+            .firstOrNull { it.isNotBlank() }
+            ?.trim()
+            .orEmpty()
+}
 
 @Serializable
 data class LikeTrackBody(@SerialName("track_id") val trackId: String = "")
+
+@Serializable
+data class LikeAlbumBody(@SerialName("album_id") val albumId: String = "")
 
 @Serializable
 data class FollowArtistBody(@SerialName("artist_id") val artistId: String = "")
@@ -338,6 +389,9 @@ interface MusicApi {
     ): ApiEnvelope<SearchResponseDto>
 
     // Catalog details (backend catalog handlers return raw JSON, not ApiEnvelope)
+    @GET("catalog/tracks/{trackId}")
+    suspend fun getCatalogTrack(@Path("trackId") trackId: String): TrackDto
+
     @GET("catalog/albums/{albumID}")
     suspend fun getAlbum(@Path("albumID") albumId: String): AlbumDto
 
@@ -350,6 +404,15 @@ interface MusicApi {
     @GET("catalog/artists/{artistID}/top-tracks")
     suspend fun getArtistTopTracks(@Path("artistID") artistId: String): List<TrackDto>
 
+    @GET("catalog/artists/{artistID}/albums")
+    suspend fun getArtistAlbums(@Path("artistID") artistId: String): List<AlbumDto>
+
+    @GET("catalog/artists/{artistID}/singles")
+    suspend fun getArtistSingles(@Path("artistID") artistId: String): List<AlbumDto>
+
+    @GET("catalog/artists/{artistID}/related")
+    suspend fun getRelatedArtists(@Path("artistID") artistId: String): List<ArtistDto>
+
     // Library
     @GET("library/tracks")
     suspend fun getLikedTracks(@Query("limit") limit: Int = 100): ApiEnvelope<List<LikedTrackDto>>
@@ -360,8 +423,17 @@ interface MusicApi {
     @DELETE("library/tracks/{trackId}/like")
     suspend fun unlikeTrack(@Path("trackId") trackId: String): ApiEnvelope<Unit>
 
+    @GET("library/albums")
+    suspend fun getLikedAlbums(@Query("limit") limit: Int = 100): ApiEnvelope<List<AlbumDto>>
+
+    @POST("library/albums/like")
+    suspend fun likeAlbum(@Body body: LikeAlbumBody): ApiEnvelope<Unit>
+
+    @DELETE("library/albums/{albumId}/like")
+    suspend fun unlikeAlbum(@Path("albumId") albumId: String): ApiEnvelope<Unit>
+
     @GET("library/artists")
-    suspend fun getFollowedArtists(): ApiEnvelope<List<ArtistDto>>
+    suspend fun getFollowedArtists(@Query("limit") limit: Int = 100): ApiEnvelope<List<ArtistDto>>
 
     @POST("library/artists/follow")
     suspend fun followArtist(@Body body: FollowArtistBody): ApiEnvelope<Unit>

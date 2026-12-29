@@ -1,5 +1,7 @@
 package ir.muse.app.feature.library
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,9 +22,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.muse.app.core.designsystem.MuseAddToPlaylistDialog
@@ -60,6 +67,7 @@ import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.domain.model.Album
 import ir.muse.app.domain.model.Artist
 import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.Track
@@ -70,8 +78,9 @@ import kotlinx.coroutines.launch
 private enum class LibraryTab(val label: String) {
     ALL("همه"),
     PLAYLISTS("پلی‌لیست‌ها"),
+    FAVORITES("موردعلاقه‌ها"),
     ARTISTS("هنرمندان"),
-    RECENT("اخیراً"),
+    ALBUMS("آلبوم‌ها"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -89,10 +98,25 @@ fun LibraryScreen(
     onAddToQueue: ((Track) -> Unit)? = null,
     onStartRadio: ((Track) -> Unit)? = null,
     onOpenAlbum: ((String) -> Unit)? = null,
+    onOpenTrack: ((Track) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
+    val likedIds by musicRepository.likedTrackIds.collectAsState()
     var actionTrack by remember { mutableStateOf<Track?>(null) }
     var playlistDialogTrack by remember { mutableStateOf<Track?>(null) }
+    var activeTab by remember { mutableStateOf(LibraryTab.ALL) }
+    var likedTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+    var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
+    var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
+    var loading by remember { mutableStateOf(!isGuest) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reloadKey by remember { mutableIntStateOf(0) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var newPlaylistName by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+
     actionTrack?.let { t ->
         MuseTrackActionsSheet(
             track = t,
@@ -104,6 +128,7 @@ fun LibraryScreen(
             onAddToPlaylist = if (!isGuest) { { playlistDialogTrack = t } } else null,
             onOpenArtist = onOpenArtist,
             onOpenAlbum = onOpenAlbum,
+            onOpenTrack = onOpenTrack,
         )
     }
     playlistDialogTrack?.let { t ->
@@ -113,47 +138,55 @@ fun LibraryScreen(
             onDismiss = { playlistDialogTrack = null },
         )
     }
-    val colorScheme = MaterialTheme.colorScheme
-    val likedIds by musicRepository.likedTrackIds.collectAsState()
-    var activeTab by remember { mutableStateOf(LibraryTab.ALL) }
-    var recentTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
-    var artists by remember { mutableStateOf<List<Artist>>(emptyList()) }
-    var loading by remember { mutableStateOf(!isGuest) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var reloadKey by remember { mutableIntStateOf(0) }
-    var showCreateDialog by remember { mutableStateOf(false) }
-    var newPlaylistName by remember { mutableStateOf("") }
-    var creating by remember { mutableStateOf(false) }
 
     LaunchedEffect(isGuest, reloadKey) {
         if (isGuest) {
-            recentTracks = emptyList()
+            likedTracks = emptyList()
             playlists = emptyList()
             artists = emptyList()
+            albums = emptyList()
             error = null
             loading = false
             return@LaunchedEffect
         }
         loading = true
         error = null
-        val (likesRes, recentRes, plRes, arRes) = coroutineScope {
-            val likesDeferred = async { musicRepository.getLikedTracks() }
-            val recentDeferred = async { musicRepository.getRecentlyPlayed() }
-            val plDeferred = async { musicRepository.getMyPlaylists() }
-            val arDeferred = async { musicRepository.getFollowedArtists() }
-            listOf(likesDeferred.await(), recentDeferred.await(), plDeferred.await(), arDeferred.await())
-        }
-        @Suppress("UNCHECKED_CAST")
-        (recentRes as Result<List<Track>>).onSuccess { recentTracks = it }
-        @Suppress("UNCHECKED_CAST")
-        (plRes as Result<List<Playlist>>).onSuccess { playlists = it }
-        @Suppress("UNCHECKED_CAST")
-        (arRes as Result<List<Artist>>).onSuccess { artists = it }
-        if (likesRes.isFailure && recentRes.isFailure && plRes.isFailure && arRes.isFailure) {
-            error = likesRes.exceptionOrNull()?.message ?: "خطا در دریافت کتابخانه"
+        coroutineScope {
+            val likesDef = async { musicRepository.getLikedTracks() }
+            val plDef = async { musicRepository.getMyPlaylists() }
+            val arDef = async { musicRepository.getFollowedArtists() }
+            val alDef = async { musicRepository.getLikedAlbums() }
+
+            val likesRes = likesDef.await()
+            val plRes = plDef.await()
+            val arRes = arDef.await()
+            val alRes = alDef.await()
+
+            likesRes.onSuccess { likedTracks = it }
+            plRes.onSuccess { playlists = it }
+            arRes.onSuccess { artists = it }
+            alRes.onSuccess { albums = it }
+
+            if (likesRes.isFailure && plRes.isFailure && arRes.isFailure && alRes.isFailure) {
+                error = likesRes.exceptionOrNull()?.message ?: "خطا در دریافت کتابخانه"
+            }
         }
         loading = false
+    }
+
+    // Keep likedTracks preview synced when user toggles likes elsewhere or inside Library
+    LaunchedEffect(likedIds, loading) {
+        if (!isGuest && !loading) {
+            val currentIds = likedTracks.map { it.id }.toSet()
+            val hasRemoved = currentIds.any { it !in likedIds }
+            val hasAdded = likedIds.any { it !in currentIds }
+            if (hasRemoved) {
+                likedTracks = likedTracks.filter { it.id in likedIds }
+            }
+            if (hasAdded) {
+                musicRepository.getLikedTracks().onSuccess { likedTracks = it }
+            }
+        }
     }
 
     if (showCreateDialog) {
@@ -189,13 +222,20 @@ fun LibraryScreen(
                         }
                     },
                     enabled = newPlaylistName.isNotBlank() && !creating,
-                    colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary, contentColor = colorScheme.onPrimary),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colorScheme.primary,
+                        contentColor = colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(if (creating) "در حال ساخت..." else "ساختن")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
+                TextButton(
+                    onClick = { showCreateDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
                     Text("انصراف", color = colorScheme.onSurfaceVariant)
                 }
             },
@@ -203,251 +243,450 @@ fun LibraryScreen(
     }
 
     PullToRefreshBox(
-        isRefreshing = loading && (playlists.isNotEmpty() || recentTracks.isNotEmpty() || artists.isNotEmpty()),
+        isRefreshing = loading && (playlists.isNotEmpty() || likedTracks.isNotEmpty() || artists.isNotEmpty() || albums.isNotEmpty()),
         onRefresh = { if (!isGuest) reloadKey++ },
         modifier = Modifier.fillMaxSize(),
     ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colorScheme.background)
-            .padding(top = 12.dp),
-    ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxSize()
+                .background(colorScheme.background)
+                .padding(top = 12.dp),
         ) {
-            Text(
-                text = "کتابخانه من",
-                style = MaterialTheme.typography.headlineSmall,
-                color = colorScheme.onBackground,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            if (!isGuest) {
-                IconButton(
-                    onClick = { showCreateDialog = true },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(colorScheme.surfaceContainerHigh),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "ساخت پلی‌لیست", tint = colorScheme.primary)
-                }
-            }
-        }
-
-        if (isGuest) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 24.dp)
-                    .clip(MaterialTheme.shapes.extraLarge)
-                    .background(colorScheme.surfaceContainer)
-                    .border(1.dp, colorScheme.outlineVariant, MaterialTheme.shapes.extraLarge)
-                    .padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("کتابخانه شخصی تو", style = MaterialTheme.typography.titleLarge, color = colorScheme.onSurface)
                 Text(
-                    "در حالت مهمان می‌توانی آزادانه موسیقی گوش کنی. برای ذخیره لایک‌ها و ساخت پلی‌لیست وارد حساب شو.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
+                    text = "کتابخانه من",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colorScheme.onBackground,
+                    fontWeight = FontWeight.ExtraBold,
                 )
-                Spacer(Modifier.height(4.dp))
-                if (onSignInClick != null) {
-                    Button(
-                        onClick = onSignInClick,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = colorScheme.primary, contentColor = colorScheme.onPrimary),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Text("ورود / ثبت‌نام", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-        } else {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(LibraryTab.entries) { tab ->
-                    val selected = tab == activeTab
-                    val count = when (tab) {
-                        LibraryTab.ALL -> 0
-                        LibraryTab.PLAYLISTS -> playlists.size + 1 // +1 for Favorites playlist
-                        LibraryTab.ARTISTS -> artists.size
-                        LibraryTab.RECENT -> recentTracks.size
-                    }
-                    Row(
+                if (!isGuest) {
+                    IconButton(
+                        onClick = { showCreateDialog = true },
                         modifier = Modifier
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh)
-                            .clickable { activeTab = tab }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .background(colorScheme.surfaceContainerHigh),
                     ) {
-                        Text(
-                            tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "ساخت پلی‌لیست",
+                            tint = colorScheme.primary,
                         )
-                        if (count > 0) {
-                            Text(
-                                count.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) colorScheme.onPrimary.copy(alpha = 0.8f) else colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            )
-                        }
                     }
                 }
             }
 
-            when {
-                loading -> {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        repeat(4) {
-                            MuseShimmerBox(Modifier.fillMaxWidth().height(62.dp), MaterialTheme.shapes.large)
+            if (isGuest) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 24.dp)
+                        .clip(MaterialTheme.shapes.extraLarge)
+                        .background(colorScheme.surfaceContainer)
+                        .border(1.dp, colorScheme.outlineVariant, MaterialTheme.shapes.extraLarge)
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("کتابخانه شخصی تو", style = MaterialTheme.typography.titleLarge, color = colorScheme.onSurface)
+                    Text(
+                        "در حالت مهمان می‌توانی آزادانه موسیقی گوش کنی. برای ذخیره لایک‌ها، دنبال کردن هنرمندان و ساخت پلی‌لیست وارد حساب شو.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    if (onSignInClick != null) {
+                        Button(
+                            onClick = onSignInClick,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colorScheme.primary,
+                                contentColor = colorScheme.onPrimary,
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Text("ورود / ثبت‌نام", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
-
-                error != null -> {
-                    MuseErrorState(message = error!!, onRetry = { reloadKey++ })
-                }
-
-                activeTab == LibraryTab.ALL -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item {
-                            MuseSectionHeader(title = "پلی‌لیست‌ها")
+            } else {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(LibraryTab.entries, key = { it.name }) { tab ->
+                        val selected = tab == activeTab
+                        val count = when (tab) {
+                            LibraryTab.ALL -> 0
+                            LibraryTab.PLAYLISTS -> playlists.size
+                            LibraryTab.FAVORITES -> maxOf(likedIds.size, likedTracks.size)
+                            LibraryTab.ARTISTS -> artists.size
+                            LibraryTab.ALBUMS -> albums.size
                         }
-                        // Pinned Favorites playlist (liked tracks live here as a playlist, not a separate panel)
-                        item(key = "favorites_playlist") {
-                            FavoritesPlaylistRow(
-                                count = likedIds.size,
-                                onClick = onOpenFavorites,
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
+                                )
+                                .clickable { activeTab = tab }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
                             )
-                        }
-                        items(playlists, key = { "pl_${it.id}" }) { pl ->
-                            PlaylistRowItem(
-                                playlist = pl,
-                                onClick = { onOpenPlaylist(pl.id) },
-                            )
-                        }
-
-                        if (artists.isNotEmpty()) {
-                            item {
-                                Spacer(Modifier.height(8.dp))
-                                MuseSectionHeader(title = "هنرمندان دنبال‌شده")
-                            }
-                            items(artists, key = { "ar_${it.id}" }) { artist ->
-                                ArtistRowItem(
-                                    artist = artist,
-                                    onClick = { onOpenArtist(artist.id) },
+                            if (count > 0) {
+                                Text(
+                                    text = count.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) {
+                                        colorScheme.onPrimary.copy(alpha = 0.85f)
+                                    } else {
+                                        colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                                    },
                                 )
                             }
                         }
+                    }
+                }
 
-                        if (recentTracks.isNotEmpty()) {
-                            item {
-                                Spacer(Modifier.height(8.dp))
-                                MuseSectionHeader(title = "اخیراً شنیده‌شده")
-                            }
-                            items(recentTracks.take(10), key = { "rec_${it.id}" }) { track ->
-                                MuseTrackRow(
-                                    track = track,
-                                    isActive = track.id == currentTrackId,
-                                    isLiked = likedIds.contains(track.id),
-                                    onToggleLike = { scope.launch { musicRepository.toggleLikeTrack(track) } },
-                                    onMoreClick = { actionTrack = track },
-                                    onClick = { onPlayTrack(track, recentTracks) },
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                )
+                when {
+                    loading -> {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            repeat(5) {
+                                MuseShimmerBox(Modifier.fillMaxWidth().height(64.dp), MaterialTheme.shapes.large)
                             }
                         }
                     }
-                }
 
-                activeTab == LibraryTab.PLAYLISTS -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        item(key = "favorites_playlist_tab") {
-                            FavoritesPlaylistRow(
-                                count = likedIds.size,
-                                onClick = onOpenFavorites,
-                            )
-                        }
-                        items(playlists, key = { it.id }) { pl ->
-                            PlaylistRowItem(
-                                playlist = pl,
-                                onClick = { onOpenPlaylist(pl.id) },
-                            )
-                        }
+                    error != null -> {
+                        MuseErrorState(message = error!!, onRetry = { reloadKey++ })
                     }
-                }
 
-                activeTab == LibraryTab.ARTISTS && artists.isEmpty() -> {
-                    MuseEmptyState(
-                        title = "هنرمندی دنبال نکرده‌ای",
-                        subtitle = "هنرمندان مورد علاقه‌ات را از جستجو پیدا و دنبال کن",
-                    )
-                }
+                    else -> {
+                        Crossfade(
+                            targetState = activeTab,
+                            animationSpec = tween(durationMillis = 180),
+                            label = "libraryTab",
+                            modifier = Modifier.weight(1f),
+                        ) { tab ->
+                            when (tab) {
+                                LibraryTab.ALL -> {
+                                    val likedCount = maxOf(likedIds.size, likedTracks.size)
+                                    val hasAnyContent = likedCount > 0 ||
+                                        playlists.isNotEmpty() ||
+                                        artists.isNotEmpty() ||
+                                        albums.isNotEmpty()
 
-                activeTab == LibraryTab.ARTISTS -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        items(artists, key = { it.id }) { artist ->
-                            ArtistRowItem(
-                                artist = artist,
-                                onClick = { onOpenArtist(artist.id) },
-                            )
-                        }
-                    }
-                }
+                                    LazyColumn(
+                                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        // 1) Liked tracks preview
+                                        item(key = "all_favorites_header") {
+                                            MuseSectionHeader(
+                                                title = "موردعلاقه‌ها",
+                                                actionLabel = if (likedTracks.isNotEmpty()) "مشاهده همه" else null,
+                                                onActionClick = if (likedTracks.isNotEmpty()) {
+                                                    { activeTab = LibraryTab.FAVORITES }
+                                                } else {
+                                                    null
+                                                },
+                                            )
+                                        }
+                                        item(key = "favorites_playlist") {
+                                            FavoritesPlaylistRow(
+                                                count = likedCount,
+                                                onClick = onOpenFavorites,
+                                            )
+                                        }
+                                        if (likedTracks.isNotEmpty()) {
+                                            items(likedTracks.take(3), key = { "fav_prev_${it.id}" }) { track ->
+                                                MuseTrackRow(
+                                                    track = track,
+                                                    isActive = track.id == currentTrackId,
+                                                    isLiked = likedIds.contains(track.id),
+                                                    onToggleLike = { scope.launch { musicRepository.toggleLikeTrack(track) } },
+                                                    onMoreClick = { actionTrack = track },
+                                                    onClick = { onPlayTrack(track, likedTracks) },
+                                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                                )
+                                            }
+                                        }
 
-                activeTab == LibraryTab.RECENT && recentTracks.isEmpty() -> {
-                    MuseEmptyState(
-                        title = "هنوز آهنگی پخش نکرده‌ای",
-                        subtitle = "آهنگ‌هایی که اخیراً گوش دادی اینجا نمایش داده می‌شوند",
-                    )
-                }
+                                        // 2) Playlists preview
+                                        if (playlists.isNotEmpty()) {
+                                            item(key = "all_playlists_header") {
+                                                Spacer(Modifier.height(6.dp))
+                                                MuseSectionHeader(
+                                                    title = "پلی‌لیست‌ها",
+                                                    actionLabel = if (playlists.size > 4) "مشاهده همه" else null,
+                                                    onActionClick = if (playlists.size > 4) {
+                                                        { activeTab = LibraryTab.PLAYLISTS }
+                                                    } else {
+                                                        null
+                                                    },
+                                                )
+                                            }
+                                            items(playlists.take(4), key = { "pl_${it.id}" }) { pl ->
+                                                PlaylistRowItem(
+                                                    playlist = pl,
+                                                    onClick = { onOpenPlaylist(pl.id) },
+                                                )
+                                            }
+                                        }
 
-                else -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        items(recentTracks, key = { it.id }) { track ->
-                            MuseTrackRow(
-                                track = track,
-                                isActive = track.id == currentTrackId,
-                                isLiked = likedIds.contains(track.id),
-                                onToggleLike = { scope.launch { musicRepository.toggleLikeTrack(track) } },
-                                onMoreClick = { actionTrack = track },
-                                onClick = { onPlayTrack(track, recentTracks) },
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                            )
+                                        // 3) Followed artists horizontal shelf
+                                        if (artists.isNotEmpty()) {
+                                            item(key = "all_artists_header") {
+                                                Spacer(Modifier.height(6.dp))
+                                                MuseSectionHeader(
+                                                    title = "هنرمندان دنبال‌شده",
+                                                    actionLabel = if (artists.size > 3) "مشاهده همه" else null,
+                                                    onActionClick = if (artists.size > 3) {
+                                                        { activeTab = LibraryTab.ARTISTS }
+                                                    } else {
+                                                        null
+                                                    },
+                                                )
+                                            }
+                                            item(key = "all_artists_shelf") {
+                                                LazyRow(
+                                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                                ) {
+                                                    items(artists, key = { "ar_card_${it.id}" }) { artist ->
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .width(88.dp)
+                                                                .clip(RoundedCornerShape(14.dp))
+                                                                .clickable {
+                                                                    if (artist.id.isNotBlank()) onOpenArtist(artist.id)
+                                                                }
+                                                                .padding(vertical = 4.dp),
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                        ) {
+                                                            MuseArtworkImage(
+                                                                url = artist.imageUrl,
+                                                                contentDescription = artist.name,
+                                                                modifier = Modifier.size(80.dp),
+                                                                shape = CircleShape,
+                                                                iconSize = 28.dp,
+                                                                fallbackIcon = Icons.Rounded.Person,
+                                                            )
+                                                            Text(
+                                                                text = artist.name,
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                color = colorScheme.onSurface,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                textAlign = TextAlign.Center,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // 4) Saved albums horizontal shelf
+                                        if (albums.isNotEmpty()) {
+                                            item(key = "all_albums_header") {
+                                                Spacer(Modifier.height(6.dp))
+                                                MuseSectionHeader(
+                                                    title = "آلبوم‌های ذخیره‌شده",
+                                                    actionLabel = if (albums.size > 3) "مشاهده همه" else null,
+                                                    onActionClick = if (albums.size > 3) {
+                                                        { activeTab = LibraryTab.ALBUMS }
+                                                    } else {
+                                                        null
+                                                    },
+                                                )
+                                            }
+                                            item(key = "all_albums_shelf") {
+                                                LazyRow(
+                                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    items(albums, key = { "al_card_${it.id}" }) { album ->
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .width(128.dp)
+                                                                .clip(RoundedCornerShape(16.dp))
+                                                                .clickable {
+                                                                    if (album.id.isNotBlank()) onOpenAlbum?.invoke(album.id)
+                                                                }
+                                                                .padding(vertical = 4.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            MuseArtworkImage(
+                                                                url = album.coverUrl,
+                                                                contentDescription = album.title,
+                                                                modifier = Modifier.size(128.dp),
+                                                                shape = RoundedCornerShape(16.dp),
+                                                                iconSize = 32.dp,
+                                                                fallbackIcon = Icons.Rounded.Album,
+                                                            )
+                                                            Text(
+                                                                text = album.title,
+                                                                style = MaterialTheme.typography.labelLarge,
+                                                                color = colorScheme.onSurface,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                            if (album.artistName.isNotBlank()) {
+                                                                Text(
+                                                                    text = album.artistName,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = colorScheme.onSurfaceVariant,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (!hasAnyContent) {
+                                            item(key = "all_empty") {
+                                                MuseEmptyState(
+                                                    title = "کتابخانه تو هنوز خالی است",
+                                                    subtitle = "آهنگ‌های موردعلاقه‌ات را لایک کن، هنرمندان را دنبال کن یا یک پلی‌لیست بساز",
+                                                    actionLabel = "ساخت پلی‌لیست",
+                                                    onAction = { showCreateDialog = true },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                LibraryTab.PLAYLISTS -> {
+                                    LazyColumn(
+                                        contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        item(key = "favorites_playlist_tab") {
+                                            FavoritesPlaylistRow(
+                                                count = maxOf(likedIds.size, likedTracks.size),
+                                                onClick = onOpenFavorites,
+                                            )
+                                        }
+                                        if (playlists.isEmpty()) {
+                                            item(key = "pl_empty") {
+                                                MuseEmptyState(
+                                                    title = "پلی‌لیستی نداری",
+                                                    subtitle = "اولین پلی‌لیست شخصی خودت را بساز",
+                                                    actionLabel = "ساخت پلی‌لیست",
+                                                    onAction = { showCreateDialog = true },
+                                                )
+                                            }
+                                        } else {
+                                            items(playlists, key = { it.id }) { pl ->
+                                                PlaylistRowItem(
+                                                    playlist = pl,
+                                                    onClick = { onOpenPlaylist(pl.id) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                LibraryTab.FAVORITES -> {
+                                    if (likedTracks.isEmpty()) {
+                                        MuseEmptyState(
+                                            title = "هنوز آهنگی لایک نکرده‌ای",
+                                            subtitle = "با لمس آیکون قلب روی هر آهنگ، اینجا ذخیره می‌شود",
+                                        )
+                                    } else {
+                                        LazyColumn(
+                                            contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            items(likedTracks, key = { "fav_${it.id}" }) { track ->
+                                                MuseTrackRow(
+                                                    track = track,
+                                                    isActive = track.id == currentTrackId,
+                                                    isLiked = likedIds.contains(track.id),
+                                                    onToggleLike = { scope.launch { musicRepository.toggleLikeTrack(track) } },
+                                                    onMoreClick = { actionTrack = track },
+                                                    onClick = { onPlayTrack(track, likedTracks) },
+                                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                LibraryTab.ARTISTS -> {
+                                    if (artists.isEmpty()) {
+                                        MuseEmptyState(
+                                            title = "هنرمندی دنبال نکرده‌ای",
+                                            subtitle = "هنرمندان مورد علاقه‌ات را از جستجو پیدا و دنبال کن",
+                                        )
+                                    } else {
+                                        LazyColumn(
+                                            contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            items(artists, key = { "ar_${it.id}" }) { artist ->
+                                                ArtistRowItem(
+                                                    artist = artist,
+                                                    onClick = {
+                                                        if (artist.id.isNotBlank()) onOpenArtist(artist.id)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                LibraryTab.ALBUMS -> {
+                                    if (albums.isEmpty()) {
+                                        MuseEmptyState(
+                                            title = "آلبومی ذخیره نکرده‌ای",
+                                            subtitle = "آلبوم‌های مورد علاقه‌ات اینجا نمایش داده می‌شوند",
+                                        )
+                                    } else {
+                                        LazyColumn(
+                                            contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            items(albums, key = { "al_${it.id}" }) { album ->
+                                                AlbumRowItem(
+                                                    album = album,
+                                                    onClick = {
+                                                        if (album.id.isNotBlank()) onOpenAlbum?.invoke(album.id)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-    }
     }
 }
 
@@ -460,6 +699,7 @@ private fun FavoritesPlaylistRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 64.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -514,6 +754,7 @@ private fun PlaylistRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 64.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -554,6 +795,7 @@ private fun ArtistRowItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 64.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -563,6 +805,8 @@ private fun ArtistRowItem(
             contentDescription = artist.name,
             modifier = Modifier.size(54.dp),
             shape = CircleShape,
+            iconSize = 24.dp,
+            fallbackIcon = Icons.Rounded.Person,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -573,10 +817,61 @@ private fun ArtistRowItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            val sub = if (artist.followersCount > 0) {
+                "${artist.followersCount} دنبال‌کننده"
+            } else {
+                "هنرمند دنبال‌شده"
+            }
             Text(
-                text = "${artist.followersCount} دنبال‌کننده",
+                text = sub,
                 style = MaterialTheme.typography.bodySmall,
                 color = colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlbumRowItem(
+    album: Album,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MuseArtworkImage(
+            url = album.coverUrl,
+            contentDescription = album.title,
+            modifier = Modifier.size(54.dp),
+            shape = RoundedCornerShape(14.dp),
+            iconSize = 24.dp,
+            fallbackIcon = Icons.Rounded.Album,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = album.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = listOfNotNull(
+                album.artistName.takeIf { it.isNotBlank() },
+                album.releaseYear?.toString(),
+            ).joinToString(" • ").ifBlank { "آلبوم ذخیره‌شده" }
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

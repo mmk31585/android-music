@@ -791,6 +791,7 @@ fun MuseTrackActionsSheet(
     onAddToPlaylist: (() -> Unit)? = null,
     onOpenArtist: ((String) -> Unit)? = null,
     onOpenAlbum: ((String) -> Unit)? = null,
+    onOpenTrack: ((Track) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -859,6 +860,12 @@ fun MuseTrackActionsSheet(
                 MuseActionSheetRow(Icons.AutoMirrored.Rounded.PlaylistAdd, "افزودن به پلی‌لیست") {
                     onAddToPlaylist()
                     onDismiss()
+                }
+            }
+            if (track.id.isNotBlank() && onOpenTrack != null) {
+                MuseActionSheetRow(Icons.Rounded.MusicNote, "مشاهده جزئیات آهنگ") {
+                    onDismiss()
+                    onOpenTrack(track)
                 }
             }
             if (track.artistId.isNotBlank() && onOpenArtist != null) {

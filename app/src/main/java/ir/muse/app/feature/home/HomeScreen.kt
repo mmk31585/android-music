@@ -147,14 +147,17 @@ fun HomeScreen(
             unreadCount = 0
             return@LaunchedEffect
         }
-        runCatching { notificationApi.unreadCount().data?.unreadCount ?: 0 }
+        runCatching { notificationApi.unreadCount().unreadCount }
             .onSuccess { unreadCount = it }
     }
 
     if (showNotifications && notificationApi != null) {
         LaunchedEffect(showNotifications) {
-            runCatching { notificationApi.listNotifications(limit = 30).data?.items.orEmpty() }
-                .onSuccess { notifications = it }
+            runCatching { notificationApi.listNotifications(limit = 30) }
+                .onSuccess { res ->
+                    notifications = res.notifications
+                    unreadCount = res.unreadCount
+                }
         }
         ModalBottomSheet(
             onDismissRequest = { showNotifications = false },

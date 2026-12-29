@@ -78,7 +78,7 @@ interface PartyApi {
     @POST("social/parties/{id}/join")
     suspend fun joinParty(@Path("id") partyId: String): ApiEnvelope<Unit>
 
-    @GET("social/rooms/{id}/queue")
+    @GET("social/rooms/{id}/queue/state")
     suspend fun getQueueState(@Path("id") roomId: String): ApiEnvelope<PartyQueueStateDto>
 
     @POST("social/rooms/{id}/queue/suggest")
