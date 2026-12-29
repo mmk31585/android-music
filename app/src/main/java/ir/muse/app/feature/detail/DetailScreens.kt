@@ -60,6 +60,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -535,9 +536,18 @@ fun DetailScreen(
                                         description = playlistDescription,
                                         coverUrl = coverUrl,
                                         isPublic = nextPublic,
-                                    ).onFailure {
+                                    ).onSuccess {
+                                        snackbarHostState.showSnackbar(
+                                            message = if (nextPublic) "پلی‌لیست عمومی شد" else "پلی‌لیست خصوصی شد",
+                                            duration = SnackbarDuration.Short,
+                                        )
+                                    }.onFailure {
                                         playlistIsPublic = !nextPublic
                                         subtitle = "${tracks.size} آهنگ • ${if (!nextPublic) "عمومی" else "خصوصی"}"
+                                        snackbarHostState.showSnackbar(
+                                            message = "تغییر وضعیت پلی‌لیست انجام نشد",
+                                            duration = SnackbarDuration.Short,
+                                        )
                                     }
                                 }
                             },

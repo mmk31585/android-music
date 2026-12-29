@@ -3,6 +3,7 @@ package ir.muse.app.feature.home
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -197,7 +198,7 @@ internal fun buildHomeGreeting(
     return HomeGreeting(headline = headline, subtitle = subtitle)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
     musicRepository: MusicRepository,
@@ -242,6 +243,7 @@ fun HomeScreen(
     var unreadCount by remember { mutableIntStateOf(0) }
     var markingReadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var markingAllRead by remember { mutableStateOf(false) }
+    var lastNotificationsUserId by remember { mutableStateOf<String?>(null) }
     var lifecycleResumeTick by remember { mutableIntStateOf(0) }
     var currentHour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     var selectedMoodKey by remember { mutableStateOf<String?>(null) }
@@ -268,13 +270,22 @@ fun HomeScreen(
     }
 
     LaunchedEffect(notificationApi, isGuest, currentUserId) {
-        notifications = emptyList()
-        notificationsError = null
-        unreadCount = 0
-        markingReadIds = emptySet()
-        markingAllRead = false
+        val accountSwitched =
+            lastNotificationsUserId != null &&
+                currentUserId != null &&
+                lastNotificationsUserId != currentUserId
+        if (notificationApi == null || isGuest || accountSwitched) {
+            notifications = emptyList()
+            notificationsError = null
+            unreadCount = 0
+            markingReadIds = emptySet()
+            markingAllRead = false
+        }
         if (notificationApi == null || isGuest) {
             showNotifications = false
+            lastNotificationsUserId = null
+        } else if (currentUserId != null) {
+            lastNotificationsUserId = currentUserId
         }
     }
 
@@ -291,8 +302,11 @@ fun HomeScreen(
     }
 
     if (showNotifications && notificationApi != null) {
-        LaunchedEffect(showNotifications, notificationsReloadKey, currentUserId) {
-            notificationsLoading = true
+        LaunchedEffect(showNotifications, notificationsReloadKey) {
+            // Keep existing notifications visible while refreshing so they never flash away.
+            if (notifications.isEmpty()) {
+                notificationsLoading = true
+            }
             notificationsError = null
             runCatching { notificationApi.listNotifications(limit = 50) }
                 .onSuccess { res ->
@@ -495,8 +509,8 @@ fun HomeScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = 176.dp + navBarBottomPadding),
         verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
-        // Top App Header
-        item {
+        // Sticky Top App Header
+        stickyHeader(key = "home_sticky_header") {
             val badgeText = if (!isGuest) formatNotificationBadgeCount(unreadCount) else null
             val avatarActionDesc = when {
                 isGuest -> "ورود به حساب"
@@ -507,7 +521,8 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .background(colorScheme.background.copy(alpha = 0.96f))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
