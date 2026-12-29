@@ -65,7 +65,7 @@ import java.util.UUID
 data class DeviceRegisterBody(
     val deviceId: String = "",
     val deviceName: String = "",
-    val deviceType: String = "phone",
+    val deviceType: String = "",
 )
 
 @Serializable
