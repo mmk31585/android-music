@@ -18,6 +18,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import ir.muse.app.BuildConfig
 import ir.muse.app.domain.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,6 +26,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import kotlin.math.abs
 
 enum class ShareCardTheme(
@@ -117,9 +119,16 @@ enum class ShareCardFormat(val label: String, val width: Int, val height: Int) {
 }
 
 object ShareCardGenerator {
-    const val SHARE_WEB_BASE = "https://music-frontend-umber-delta.vercel.app"
+    val SHARE_WEB_BASE: String
+        get() = BuildConfig.WEB_BASE_URL.trimEnd('/')
 
-    fun trackShareUrl(track: Track): String = "$SHARE_WEB_BASE/track/${track.id}"
+    internal fun buildTrackShareUrl(baseUrl: String, trackId: String): String {
+        val normalizedBase = baseUrl.trim().trimEnd('/')
+        val encodedId = URLEncoder.encode(trackId.trim(), "UTF-8").replace("+", "%20")
+        return "$normalizedBase/track/$encodedId"
+    }
+
+    fun trackShareUrl(track: Track): String = buildTrackShareUrl(SHARE_WEB_BASE, track.id)
 
     private val RTL_REGEX = Regex("[\\u0600-\\u06FF\\uFB50-\\uFDFF\\uFE70-\\uFEFF]")
 

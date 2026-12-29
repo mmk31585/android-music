@@ -159,18 +159,21 @@ class PlaybackController(
         val savedId = prefs.getString("last_track_id", null) ?: return
         val savedPos = prefs.getLong("last_position_ms", 0L).coerceAtLeast(0L)
         scope.launch {
-            musicRepository.resolvePlaybackTrack(savedId).onSuccess { track ->
-                if (_state.value.currentTrack == null) {
-                    trackCache[track.id] = track
-                    _state.update {
-                        it.copy(
-                            currentTrack = track,
-                            queue = listOf(track),
-                            currentIndex = 0,
-                            positionMs = savedPos,
-                            durationMs = track.durationSeconds * 1000L,
-                        )
-                    }
+            val restored = musicRepository.resolvePlaybackTrack(savedId).getOrNull()
+                ?: musicRepository.getOfflineTracks().firstOrNull { it.id == savedId }
+                ?: return@launch
+            if (_state.value.currentTrack == null) {
+                val durationMs = restored.durationSeconds * 1000L
+                val clampedPos = if (durationMs > 0L) savedPos.coerceIn(0L, durationMs) else savedPos
+                trackCache[restored.id] = restored
+                _state.update {
+                    it.copy(
+                        currentTrack = restored,
+                        queue = listOf(restored),
+                        currentIndex = 0,
+                        positionMs = clampedPos,
+                        durationMs = durationMs,
+                    )
                 }
             }
         }
@@ -273,9 +276,9 @@ class PlaybackController(
                         .getOrNull()
                         ?.let { it.copy(isLiked = current.isLiked) }
                     val mc = controller
-                    if (fresh != null && mc != null) {
+                    val idx = mc?.currentMediaItemIndex ?: -1
+                    if (fresh != null && !fresh.streamUrl.isNullOrBlank() && mc != null && idx in 0 until mc.mediaItemCount) {
                         trackCache[fresh.id] = fresh
-                        val idx = mc.currentMediaItemIndex.coerceAtLeast(0)
                         mc.replaceMediaItem(idx, fresh.toMediaItem())
                         mc.seekTo(idx, resumePos)
                         mc.prepare()

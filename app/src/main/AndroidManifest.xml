@@ -46,7 +46,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:scheme="https"
-                    android:host="music-frontend-umber-delta.vercel.app"
+                    android:host="${webHost}"
                     android:pathPrefix="/track/" />
             </intent-filter>
         </activity>

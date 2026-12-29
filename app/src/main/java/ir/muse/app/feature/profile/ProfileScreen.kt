@@ -14,15 +14,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Button
@@ -52,6 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -444,26 +450,45 @@ fun ProfileScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("رنگ اصلی برنامه", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf("turquoise", "amber", "violet", "coral").forEach { name ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "turquoise" to "رنگ فیروزه‌ای",
+                    "amber" to "رنگ کهربایی",
+                    "violet" to "رنگ بنفش",
+                    "coral" to "رنگ مرجانی",
+                ).forEach { (name, label) ->
                     val swatchColor = accentColorForName(name)
-                    val selected = accentName == name
+                    val isSelected = accentName == name
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(swatchColor)
                             .then(
-                                if (selected) {
+                                if (isSelected) {
                                     Modifier.border(3.dp, colorScheme.onBackground, CircleShape)
                                 } else {
                                     Modifier
                                 },
                             )
+                            .semantics {
+                                contentDescription = label
+                                selected = isSelected
+                            }
                             .clickable(role = Role.RadioButton) {
                                 scope.launch { userPreferences?.setAccentColor(name) }
                             },
-                    )
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colorScheme.onPrimary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -642,11 +667,13 @@ private fun ProfileStatItem(
     val colorScheme = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
+            .widthIn(min = 48.dp)
+            .heightIn(min = 48.dp)
             .clip(MaterialTheme.shapes.medium)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
         Text(
             text = count.toString(),

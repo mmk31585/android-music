@@ -681,10 +681,19 @@ fun LibraryScreen(
 
                                 LibraryTab.FAVORITES -> {
                                     if (likedTracks.isEmpty()) {
-                                        MuseEmptyState(
-                                            title = "هنوز آهنگی لایک نکرده‌ای",
-                                            subtitle = "با لمس آیکون قلب روی هر آهنگ، اینجا ذخیره می‌شود",
-                                        )
+                                        if (isOfflineFallback) {
+                                            MuseEmptyState(
+                                                title = "اتصال به اینترنت برقرار نیست",
+                                                subtitle = "برای مشاهده آهنگ‌های پسندیده، اینترنت را متصل کنید یا دوباره تلاش کنید",
+                                                actionLabel = "تلاش مجدد",
+                                                onAction = { reloadKey++ },
+                                            )
+                                        } else {
+                                            MuseEmptyState(
+                                                title = "هنوز آهنگی لایک نکرده‌ای",
+                                                subtitle = "با لمس آیکون قلب روی هر آهنگ، اینجا ذخیره می‌شود",
+                                            )
+                                        }
                                     } else {
                                         LazyColumn(
                                             contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
@@ -707,10 +716,19 @@ fun LibraryScreen(
 
                                 LibraryTab.ARTISTS -> {
                                     if (artists.isEmpty()) {
-                                        MuseEmptyState(
-                                            title = "هنرمندی دنبال نکرده‌ای",
-                                            subtitle = "هنرمندان مورد علاقه‌ات را از جستجو پیدا و دنبال کن",
-                                        )
+                                        if (isOfflineFallback) {
+                                            MuseEmptyState(
+                                                title = "اتصال به اینترنت برقرار نیست",
+                                                subtitle = "برای مشاهده هنرمندان دنبال‌شده، اینترنت را متصل کنید یا دوباره تلاش کنید",
+                                                actionLabel = "تلاش مجدد",
+                                                onAction = { reloadKey++ },
+                                            )
+                                        } else {
+                                            MuseEmptyState(
+                                                title = "هنرمندی دنبال نکرده‌ای",
+                                                subtitle = "هنرمندان مورد علاقه‌ات را از جستجو پیدا و دنبال کن",
+                                            )
+                                        }
                                     } else {
                                         LazyColumn(
                                             contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
@@ -730,10 +748,19 @@ fun LibraryScreen(
 
                                 LibraryTab.ALBUMS -> {
                                     if (albums.isEmpty()) {
-                                        MuseEmptyState(
-                                            title = "آلبومی ذخیره نکرده‌ای",
-                                            subtitle = "آلبوم‌های مورد علاقه‌ات اینجا نمایش داده می‌شوند",
-                                        )
+                                        if (isOfflineFallback) {
+                                            MuseEmptyState(
+                                                title = "اتصال به اینترنت برقرار نیست",
+                                                subtitle = "برای مشاهده آلبوم‌های ذخیره‌شده، اینترنت را متصل کنید یا دوباره تلاش کنید",
+                                                actionLabel = "تلاش مجدد",
+                                                onAction = { reloadKey++ },
+                                            )
+                                        } else {
+                                            MuseEmptyState(
+                                                title = "آلبومی ذخیره نکرده‌ای",
+                                                subtitle = "آلبوم‌های مورد علاقه‌ات اینجا نمایش داده می‌شوند",
+                                            )
+                                        }
                                     } else {
                                         LazyColumn(
                                             contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
