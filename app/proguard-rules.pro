@@ -10,6 +10,3 @@
 -keepclassmembers class ir.muse.app.data.** { *; }
 -keepclassmembers class ir.muse.app.core.network.** { *; }
 -keepclassmembers enum ir.muse.app.domain.model.** { *; }
-
-# Media3
--keep class androidx.media3.** { *; }
