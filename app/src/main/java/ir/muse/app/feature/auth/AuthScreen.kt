@@ -82,6 +82,7 @@ import ir.muse.app.core.designsystem.MuseBrandMark
 import ir.muse.app.core.designsystem.SaffronAmber
 import ir.muse.app.data.auth.AuthRepository
 import ir.muse.app.domain.model.PRESET_AVATARS
+import ir.muse.app.domain.model.avatarUrlsMatch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -543,7 +544,7 @@ fun NamedAvatarPicker(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             PRESET_AVATARS.forEach { avatar ->
-                val isSelected = selectedUrl == avatar.serverUrl
+                val isSelected = avatarUrlsMatch(selectedUrl, avatar.serverUrl)
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))

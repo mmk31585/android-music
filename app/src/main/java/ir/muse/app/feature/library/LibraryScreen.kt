@@ -50,9 +50,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ir.muse.app.core.designsystem.MuseAddToPlaylistDialog
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
+import ir.muse.app.core.designsystem.MusePlaylistCover
 import ir.muse.app.core.designsystem.MuseSectionHeader
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackActionsSheet
@@ -90,6 +92,7 @@ fun LibraryScreen(
 ) {
     val scope = rememberCoroutineScope()
     var actionTrack by remember { mutableStateOf<Track?>(null) }
+    var playlistDialogTrack by remember { mutableStateOf<Track?>(null) }
     actionTrack?.let { t ->
         MuseTrackActionsSheet(
             track = t,
@@ -98,8 +101,16 @@ fun LibraryScreen(
             onPlayNext = onPlayNext?.let { cb -> { cb(t) } },
             onAddToQueue = onAddToQueue?.let { cb -> { cb(t) } },
             onStartRadio = onStartRadio?.let { cb -> { cb(t) } },
+            onAddToPlaylist = if (!isGuest) { { playlistDialogTrack = t } } else null,
             onOpenArtist = onOpenArtist,
             onOpenAlbum = onOpenAlbum,
+        )
+    }
+    playlistDialogTrack?.let { t ->
+        MuseAddToPlaylistDialog(
+            track = t,
+            musicRepository = musicRepository,
+            onDismiss = { playlistDialogTrack = null },
         )
     }
     val colorScheme = MaterialTheme.colorScheme
@@ -507,11 +518,13 @@ private fun PlaylistRowItem(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MuseArtworkImage(
-            url = playlist.coverUrl,
+        MusePlaylistCover(
+            coverUrl = playlist.coverUrl,
+            tracks = playlist.tracks,
             contentDescription = playlist.name,
             modifier = Modifier.size(54.dp),
             shape = MaterialTheme.shapes.large,
+            iconSize = 24.dp,
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -522,8 +535,9 @@ private fun PlaylistRowItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            val visibilityLabel = if (playlist.isPublic) "عمومی" else "خصوصی"
             Text(
-                text = "${playlist.trackCount} آهنگ",
+                text = "${playlist.trackCount} آهنگ • $visibilityLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = colorScheme.onSurfaceVariant,
             )

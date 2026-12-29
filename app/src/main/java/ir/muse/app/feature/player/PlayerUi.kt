@@ -126,6 +126,7 @@ import ir.muse.app.core.designsystem.DangerCoral
 import ir.muse.app.core.designsystem.DangerSubtle
 import ir.muse.app.core.designsystem.lyricsStyleFor
 import ir.muse.app.core.designsystem.MuseArtworkImage
+import ir.muse.app.core.designsystem.MusePlaylistCover
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.core.designsystem.SaffronAmber
 import ir.muse.app.core.designsystem.Surface3
@@ -1472,6 +1473,10 @@ fun FullscreenPlayerScreen(
                                             .fillMaxWidth()
                                             .clip(MaterialTheme.shapes.medium)
                                             .clickable {
+                                                if (track.id.isBlank()) {
+                                                    playlistMessage = "شناسه آهنگ نامعتبر است."
+                                                    return@clickable
+                                                }
                                                 coroutineScope.launch {
                                                     musicRepository.addTrackToPlaylist(pl.id, track.id)
                                                         .onSuccess { showAddToPlaylist = false }
@@ -1481,11 +1486,13 @@ fun FullscreenPlayerScreen(
                                             .padding(horizontal = 8.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        MuseArtworkImage(
-                                            url = pl.coverUrl,
+                                        MusePlaylistCover(
+                                            coverUrl = pl.coverUrl,
+                                            tracks = pl.tracks,
                                             contentDescription = pl.name,
                                             modifier = Modifier.size(40.dp),
                                             shape = MaterialTheme.shapes.small,
+                                            iconSize = 18.dp,
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {

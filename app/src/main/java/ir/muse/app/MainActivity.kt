@@ -558,6 +558,18 @@ private fun MuseAppRoot(
                                     showProfile = false
                                     showParty = false
                                 },
+                                musicRepository = container.musicRepository,
+                                onOpenPlaylist = { playlistId ->
+                                    showProfile = false
+                                    pushDetail(DetailTarget.Playlist(playlistId))
+                                },
+                                onOpenFavorites = {
+                                    showProfile = false
+                                    pushDetail(DetailTarget.Favorites)
+                                },
+                                onPlayTrack = { track, queue ->
+                                    container.playbackController.playTrack(track, queue)
+                                },
                                 userPreferences = container.userPreferences,
                                 onClearAudioCache = { container.clearAudioCache() },
                                 onCheckForUpdate = {

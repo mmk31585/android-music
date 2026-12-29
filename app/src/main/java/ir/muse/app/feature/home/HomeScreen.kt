@@ -63,7 +63,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ir.muse.app.core.designsystem.MuseAddToPlaylistDialog
 import ir.muse.app.core.designsystem.MuseArtworkImage
+import ir.muse.app.core.designsystem.MuseAvatarImage
 import ir.muse.app.core.designsystem.MuseBrandMark
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
@@ -132,6 +134,7 @@ fun HomeScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var actionTrack by remember { mutableStateOf<Track?>(null) }
+    var playlistDialogTrack by remember { mutableStateOf<Track?>(null) }
     var showNotifications by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf<List<NotificationItem>>(emptyList()) }
     var unreadCount by remember { mutableIntStateOf(0) }
@@ -188,11 +191,12 @@ fun HomeScreen(
                                 .border(1.dp, colorScheme.primary.copy(alpha = 0.4f), CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (!userAvatarUrl.isNullOrBlank()) {
-                                MuseArtworkImage(
+                            if (!userAvatarUrl.isNullOrBlank() || !userDisplayName.isNullOrBlank()) {
+                                MuseAvatarImage(
                                     url = userAvatarUrl,
+                                    displayName = userDisplayName,
                                     contentDescription = userDisplayName ?: "پروفایل",
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
                                 Icon(Icons.Rounded.Person, contentDescription = "پروفایل", tint = colorScheme.onSurface)
@@ -293,8 +297,16 @@ fun HomeScreen(
             onPlayNext = onPlayNext?.let { cb -> { cb(t) } },
             onAddToQueue = onAddToQueue?.let { cb -> { cb(t) } },
             onStartRadio = onStartRadio?.let { cb -> { cb(t) } },
+            onAddToPlaylist = if (!isGuest) { { playlistDialogTrack = t } } else null,
             onOpenArtist = onOpenArtist,
             onOpenAlbum = onOpenAlbum,
+        )
+    }
+    playlistDialogTrack?.let { t ->
+        MuseAddToPlaylistDialog(
+            track = t,
+            musicRepository = musicRepository,
+            onDismiss = { playlistDialogTrack = null },
         )
     }
 
@@ -425,11 +437,12 @@ fun HomeScreen(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (!isGuest && !userAvatarUrl.isNullOrBlank()) {
-                            MuseArtworkImage(
+                        if (!isGuest && (!userAvatarUrl.isNullOrBlank() || !userDisplayName.isNullOrBlank())) {
+                            MuseAvatarImage(
                                 url = userAvatarUrl,
+                                displayName = userDisplayName,
                                 contentDescription = userDisplayName ?: "پروفایل و اعلان‌ها",
-                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                modifier = Modifier.fillMaxSize(),
                             )
                         } else {
                             Icon(

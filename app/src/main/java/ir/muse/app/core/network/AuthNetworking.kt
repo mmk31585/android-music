@@ -38,13 +38,13 @@ class AuthInterceptor(
 
 @Serializable
 private data class RefreshRequestDto(
-    @SerialName("refreshToken") val refreshToken: String,
+    @SerialName("refreshToken") val refreshToken: String = "",
 )
 
 @Serializable
 private data class RefreshResponseDataDto(
-    @SerialName("access_token") val accessToken: String,
-    @SerialName("refresh_token") val refreshToken: String,
+    @SerialName("access_token") val accessToken: String = "",
+    @SerialName("refresh_token") val refreshToken: String = "",
 )
 
 /**

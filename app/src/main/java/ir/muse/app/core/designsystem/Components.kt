@@ -46,8 +46,10 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,8 +88,12 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import ir.muse.app.R
+import ir.muse.app.data.music.MusicRepository
+import ir.muse.app.domain.model.Playlist
 import ir.muse.app.domain.model.Track
+import ir.muse.app.domain.model.avatarInitials
 
 @Composable
 fun MuseBrandMark(
@@ -116,22 +123,295 @@ fun MuseBrandMark(
 }
 
 /**
- * Produces a stable cache key for cover URLs by stripping volatile AWS SigV4
- * query parameters (X-Amz-Date, X-Amz-Signature, etc.) so rotating presigned
- * URLs reuse the exact same Coil memory and disk cache entries.
+ * Produces a stable cache key for cover/avatar URLs by stripping only volatile AWS SigV4
+ * query parameters (`X-Amz-*`) so rotating presigned URLs reuse the exact same Coil
+ * memory and disk cache entries. Google avatar URLs (`googleusercontent.com`, e.g. `=s96-c`
+ * or `?sz=96`) and all non-AWS query parameters are always preserved verbatim.
  */
 fun stableCoverCacheKey(rawUrl: String): String {
     val trimmed = rawUrl.trim()
+    if (trimmed.contains("googleusercontent.com", ignoreCase = true)) {
+        return trimmed
+    }
     val qIdx = trimmed.indexOf('?')
     if (qIdx == -1) return trimmed
     val query = trimmed.substring(qIdx + 1)
-    return if (query.contains("X-Amz-Signature", ignoreCase = true) ||
-        query.contains("X-Amz-Algorithm", ignoreCase = true)
-    ) {
-        trimmed.substring(0, qIdx)
-    } else {
-        trimmed
+    val hasAwsSig = query.contains("X-Amz-Signature", ignoreCase = true) ||
+        query.contains("X-Amz-Algorithm", ignoreCase = true) ||
+        query.contains("X-Amz-Credential", ignoreCase = true) ||
+        query.contains("X-Amz-Date", ignoreCase = true) ||
+        query.contains("X-Amz-Expires", ignoreCase = true) ||
+        query.contains("X-Amz-Security-Token", ignoreCase = true) ||
+        query.contains("X-Amz-SignedHeaders", ignoreCase = true)
+    if (!hasAwsSig) return trimmed
+
+    val hashIdx = query.indexOf('#')
+    val queryPart = if (hashIdx >= 0) query.substring(0, hashIdx) else query
+    val fragment = if (hashIdx >= 0) query.substring(hashIdx) else ""
+    val kept = queryPart.split('&').filter { param ->
+        val key = param.substringBefore('=').trim()
+        key.isNotEmpty() && !key.startsWith("X-Amz-", ignoreCase = true)
     }
+    val base = trimmed.substring(0, qIdx)
+    return if (kept.isEmpty()) "$base$fragment" else "$base?${kept.joinToString("&")}$fragment"
+}
+
+/**
+ * Circular user avatar using Coil with memory/disk caching, bounded retry,
+ * and clean initials fallback when the URL is blank or fails to load.
+ */
+@Composable
+fun MuseAvatarImage(
+    url: String?,
+    displayName: String?,
+    username: String? = null,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+) {
+    val cleanUrl = url?.trim()?.takeIf { it.isNotEmpty() }
+    val initials = remember(displayName, username) { avatarInitials(displayName, username) }
+    var retryCount by remember(cleanUrl) { mutableIntStateOf(0) }
+    var hasFailed by remember(cleanUrl) { mutableStateOf(false) }
+
+    LaunchedEffect(cleanUrl, hasFailed, retryCount) {
+        if (cleanUrl != null && hasFailed && retryCount < 2) {
+            delay(if (retryCount == 0) 600L else 1400L)
+            hasFailed = false
+            retryCount++
+        }
+    }
+
+    val colorScheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        colorScheme.primary.copy(alpha = 0.28f),
+                        colorScheme.surfaceContainerHigh,
+                    ),
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (cleanUrl == null || (hasFailed && retryCount >= 2)) {
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.titleSmall,
+                color = colorScheme.onSurface,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+        } else {
+            val context = LocalContext.current
+            val cacheKey = remember(cleanUrl) { stableCoverCacheKey(cleanUrl) }
+            val request = remember(cleanUrl, cacheKey, retryCount, context) {
+                ImageRequest.Builder(context)
+                    .data(cleanUrl)
+                    .memoryCacheKey(cacheKey)
+                    .diskCacheKey(cacheKey)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .crossfade(200)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                onSuccess = { hasFailed = false },
+                onError = { hasFailed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/**
+ * Displays a playlist's explicit cover URL, or a 2x2 mosaic of up to 4 distinct
+ * track covers when `coverUrl` is blank, falling back gracefully to a single cover.
+ */
+@Composable
+fun MusePlaylistCover(
+    coverUrl: String?,
+    tracks: List<Track>,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(16.dp),
+    iconSize: Dp = 28.dp,
+) {
+    val explicit = coverUrl?.trim()?.takeIf { it.isNotEmpty() }
+    val mosaicCovers = remember(explicit, tracks) {
+        if (explicit != null) emptyList()
+        else tracks.mapNotNull { it.coverUrl?.trim()?.takeIf { u -> u.isNotEmpty() } }.distinct().take(4)
+    }
+    if (explicit != null || mosaicCovers.size < 2) {
+        MuseArtworkImage(
+            url = explicit ?: mosaicCovers.firstOrNull(),
+            contentDescription = contentDescription,
+            modifier = modifier,
+            shape = shape,
+            iconSize = iconSize,
+        )
+    } else {
+        val slots = remember(mosaicCovers) {
+            listOf(
+                mosaicCovers[0],
+                mosaicCovers.getOrElse(1) { mosaicCovers[0] },
+                mosaicCovers.getOrElse(2) { mosaicCovers[1] },
+                mosaicCovers.getOrElse(3) { mosaicCovers[0] },
+            )
+        }
+        Column(
+            modifier = modifier
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                MuseArtworkImage(
+                    url = slots[0],
+                    contentDescription = null,
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                    shape = RoundedCornerShape(0.dp),
+                    iconSize = 14.dp,
+                )
+                MuseArtworkImage(
+                    url = slots[1],
+                    contentDescription = null,
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                    shape = RoundedCornerShape(0.dp),
+                    iconSize = 14.dp,
+                )
+            }
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                MuseArtworkImage(
+                    url = slots[2],
+                    contentDescription = null,
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                    shape = RoundedCornerShape(0.dp),
+                    iconSize = 14.dp,
+                )
+                MuseArtworkImage(
+                    url = slots[3],
+                    contentDescription = null,
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                    shape = RoundedCornerShape(0.dp),
+                    iconSize = 14.dp,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reusable dialog to add any track to one of the user's playlists.
+ */
+@Composable
+fun MuseAddToPlaylistDialog(
+    track: Track,
+    musicRepository: MusicRepository,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val colorScheme = MaterialTheme.colorScheme
+    var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(track.id) {
+        loading = true
+        message = null
+        musicRepository.getMyPlaylists()
+            .onSuccess { playlists = it }
+            .onFailure { message = it.message ?: "خطا در دریافت پلی‌لیست‌ها" }
+        loading = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colorScheme.surfaceContainerHigh,
+        title = { Text("افزودن به پلی‌لیست", color = colorScheme.onSurface) },
+        text = {
+            when {
+                loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            color = colorScheme.primary,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+                playlists.isEmpty() -> {
+                    Text(
+                        text = message ?: "هنوز پلی‌لیستی نداری. از کتابخانه یک پلی‌لیست بساز.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+                else -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!message.isNullOrBlank()) {
+                            Text(message!!, style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
+                        }
+                        playlists.forEach { pl ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(MaterialTheme.shapes.medium)
+                                    .clickable {
+                                        if (track.id.isBlank()) {
+                                            message = "شناسه آهنگ نامعتبر است."
+                                            return@clickable
+                                        }
+                                        scope.launch {
+                                            musicRepository.addTrackToPlaylist(pl.id, track.id)
+                                                .onSuccess { onDismiss() }
+                                                .onFailure { message = it.message ?: "خطا در افزودن به پلی‌لیست" }
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MusePlaylistCover(
+                                    coverUrl = pl.coverUrl,
+                                    tracks = pl.tracks,
+                                    contentDescription = pl.name,
+                                    modifier = Modifier.size(40.dp),
+                                    shape = MaterialTheme.shapes.small,
+                                    iconSize = 18.dp,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pl.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${pl.trackCount} آهنگ",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("بستن", color = colorScheme.onSurfaceVariant)
+            }
+        },
+    )
 }
 
 @Composable

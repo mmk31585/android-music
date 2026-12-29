@@ -11,8 +11,8 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class CachedTrackEntry(
-    val id: String,
-    val title: String,
+    val id: String = "",
+    val title: String = "",
     val artistId: String = "",
     val artistName: String = "",
     val albumId: String = "",

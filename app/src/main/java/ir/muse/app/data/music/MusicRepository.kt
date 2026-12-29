@@ -103,28 +103,51 @@ class MusicRepository(
         }
     }
 
-    private fun TrackDto.toDomain(): Track {
-        val resolvedCover = (coverUrl ?: coverUrlSnake ?: coverLarge ?: coverSmall)?.let { normalizeUrl(it) }
-        val resolvedStream = streamUrl
-            ?.takeIf { it.isNotBlank() && !isPresignedUrl(it) }
+    private fun TrackDto.toDomainOrNull(): Track? {
+        val resolvedId = resolvedId()
+        if (resolvedId.isBlank()) return null
+        val nested = track
+        val resolvedTitle = title.ifBlank { nested?.title.orEmpty() }
+        val resolvedCover = listOfNotNull(
+            coverUrl, coverUrlSnake, coverLarge, coverSmall,
+            nested?.coverUrl, nested?.coverUrlSnake, nested?.coverLarge, nested?.coverSmall,
+        ).firstOrNull { it.isNotBlank() }?.let { normalizeUrl(it) }
+        val rawStream = listOfNotNull(
+            streamUrl, streamUrlSnake, audioUrl, audioUrlSnake,
+            nested?.streamUrl, nested?.streamUrlSnake, nested?.audioUrl, nested?.audioUrlSnake,
+        ).firstOrNull { it.isNotBlank() && !isPresignedUrl(it) }
+        val resolvedStream = rawStream
             ?.let { normalizeUrl(it) }
-            ?: "${apiBaseUrl.trimEnd('/')}/player/tracks/$id/stream"
-        val fallbackArtistName = artistName ?: artistNameSnake.orEmpty()
-        val resolvedArtistId = (artistId ?: artistIdSnake)
-            ?.takeIf { it.isNotBlank() }
-            ?: artists.sortedBy { it.position }
-                .firstOrNull { !it.artistIdSnake.isNullOrBlank() || !it.id.isNullOrBlank() }
-                ?.let { it.artistIdSnake ?: it.id }
+            ?: "${apiBaseUrl.trimEnd('/')}/player/tracks/$resolvedId/stream"
+        val mergedArtists = artists.ifEmpty { nested?.artists.orEmpty() }
+        val fallbackArtistName = listOfNotNull(artistName, artistNameSnake, nested?.artistName, nested?.artistNameSnake)
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+        val resolvedArtistId = listOfNotNull(artistId, artistIdSnake, nested?.artistId, nested?.artistIdSnake)
+            .firstOrNull { it.isNotBlank() }
+            ?: mergedArtists.sortedBy { it.position }
+                .firstOrNull {
+                    !it.artistIdSnake.isNullOrBlank() ||
+                        !it.artistId.isNullOrBlank() ||
+                        !it.id.isNullOrBlank()
+                }
+                ?.let { it.artistIdSnake ?: it.artistId ?: it.id }
                 .orEmpty()
+        val resolvedAlbumId = listOfNotNull(albumId, albumIdSnake, nested?.albumId, nested?.albumIdSnake)
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+        val resolvedAlbumTitle = listOfNotNull(albumTitle, albumTitleSnake, nested?.albumTitle, nested?.albumTitleSnake)
+            .firstOrNull { it.isNotBlank() }
+        val resolvedDuration = durationSeconds ?: durationSnake ?: nested?.durationSeconds ?: nested?.durationSnake ?: 0
         return Track(
-            id = id,
-            title = title,
+            id = resolvedId,
+            title = resolvedTitle,
             artistId = resolvedArtistId,
-            artistName = formatArtists(artists, fallbackArtistName),
-            albumId = albumId ?: albumIdSnake.orEmpty(),
-            albumTitle = albumTitle ?: albumTitleSnake,
+            artistName = formatArtists(mergedArtists, fallbackArtistName),
+            albumId = resolvedAlbumId,
+            albumTitle = resolvedAlbumTitle,
             coverUrl = resolvedCover,
-            durationSeconds = durationSeconds ?: durationSnake ?: 0,
+            durationSeconds = resolvedDuration,
             streamUrl = resolvedStream,
         )
     }
@@ -132,7 +155,7 @@ class MusicRepository(
     private fun ArtistDto.toDomain(): Artist = Artist(
         id = id,
         name = name,
-        imageUrl = (imageUrlSnake ?: avatarUrlSnake)?.let { normalizeUrl(it) },
+        imageUrl = (imageUrlSnake ?: imageUrl ?: avatarUrlSnake ?: avatarUrl)?.let { normalizeUrl(it) },
         bio = bio,
         followersCount = followersCount,
     )
@@ -140,20 +163,24 @@ class MusicRepository(
     private fun AlbumDto.toDomain(): Album = Album(
         id = id,
         title = title,
-        artistName = artistNameSnake.orEmpty(),
-        coverUrl = coverUrlSnake?.let { normalizeUrl(it) },
+        artistName = artistNameSnake ?: artistName.orEmpty(),
+        coverUrl = (coverUrlSnake ?: coverUrl)?.let { normalizeUrl(it) },
         releaseYear = releaseYear,
     )
 
-    private fun PlaylistDto.toDomain(): Playlist = Playlist(
-        id = id,
-        name = name ?: title.orEmpty(),
-        description = description.orEmpty(),
-        coverUrl = coverUrlSnake?.let { normalizeUrl(it) },
-        trackCount = if (trackCount > 0) trackCount else tracks.size,
-        isPublic = isPublic,
-        tracks = tracks.map { it.toDomain() },
-    )
+    private fun PlaylistDto.toDomain(): Playlist {
+        val mappedTracks = tracks.mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
+        val resolvedCount = trackCount ?: trackCountSnake ?: 0
+        return Playlist(
+            id = id,
+            name = name ?: title.orEmpty(),
+            description = description.orEmpty(),
+            coverUrl = (coverUrlSnake ?: coverUrl)?.let { normalizeUrl(it) },
+            trackCount = if (resolvedCount > 0) resolvedCount else mappedTracks.size,
+            isPublic = isPublic ?: isPublicSnake ?: true,
+            tracks = mappedTracks,
+        )
+    }
 
     private fun HomeFeedSectionDto.toDomain(): HomeFeedSection {
         val resolvedTitleFa = (titleFaSnake ?: titleFa)?.takeIf { it.isNotBlank() }
@@ -170,8 +197,8 @@ class MusicRepository(
             type = type,
             reasonCode = resolvedReason,
             tasteBreaker = isTasteBreaker,
-            items = items.map { it.toDomain() }.distinctBy { it.id },
-            seedTrack = seedTrack?.toDomain(),
+            items = items.mapNotNull { it.toDomainOrNull() }.distinctBy { it.id },
+            seedTrack = seedTrack?.toDomainOrNull(),
         )
     }
 
@@ -193,27 +220,27 @@ class MusicRepository(
             val featuredDef = async {
                 runCatching {
                     api.getFeatured(limit = 10).data?.items.orEmpty()
-                        .mapNotNull { it.card?.toDomain() }
+                        .mapNotNull { it.card?.toDomainOrNull() }
                         .distinctBy { it.id }
                 }
             }
             val newReleasesDef = async {
                 runCatching {
                     api.getNewReleases(limit = 30).data?.items.orEmpty()
-                        .map { it.toDomain() }
+                        .mapNotNull { it.toDomainOrNull() }
                         .distinctBy { it.id }
                 }
             }
             val popularDef = async {
                 runCatching {
                     api.getPopular(limit = 20).data.orEmpty()
-                        .map { it.toDomain() }
+                        .mapNotNull { it.toDomainOrNull() }
                         .distinctBy { it.id }
                 }
             }
             val recentDef = if (!isGuest) {
                 async {
-                    runCatching { api.getRecentlyPlayed(limit = 30).data?.items.orEmpty().map { it.toDomain() } }
+                    runCatching { api.getRecentlyPlayed(limit = 30).data?.items.orEmpty().mapNotNull { it.toDomainOrNull() } }
                 }
             } else {
                 null
@@ -223,7 +250,7 @@ class MusicRepository(
                     runCatching {
                         api.getForYou(limit = 15, hour = hour, refresh = refreshSeed)
                             .data?.items.orEmpty()
-                            .map { it.toDomain() }
+                            .mapNotNull { it.toDomainOrNull() }
                             .distinctBy { it.id }
                     }
                 }
@@ -246,7 +273,7 @@ class MusicRepository(
                 async {
                     runCatching {
                         api.getDiscoverWeekly().data?.tracks.orEmpty()
-                            .map { it.toDomain() }
+                            .mapNotNull { it.toDomainOrNull() }
                             .distinctBy { it.id }
                     }
                 }
@@ -362,8 +389,8 @@ class MusicRepository(
                 for (candidate in affinityCandidates.take(3)) {
                     val found = runCatching {
                         api.getSimilarTracks(candidate.id).data?.items.orEmpty()
-                            .filter { it.id != candidate.id }
-                            .map { it.toDomain() }
+                            .filter { it.resolvedId() != candidate.id }
+                            .mapNotNull { it.toDomainOrNull() }
                             .distinctBy { it.id }
                     }.getOrDefault(emptyList())
                     if (found.isNotEmpty()) {
@@ -408,7 +435,7 @@ class MusicRepository(
     }
 
     suspend fun getRandomTracks(limit: Int = 20): Result<List<Track>> = runCatching {
-        api.getRandomTracks(limit = limit).map { it.toDomain() }.distinctBy { it.id }
+        api.getRandomTracks(limit = limit).mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
     }
 
     suspend fun recordPlayHistory(
@@ -431,7 +458,7 @@ class MusicRepository(
 
     suspend fun getNewReleasesPage(limit: Int = 50, cursor: String? = null): Result<NewReleasesPage> = runCatching {
         val data = api.getNewReleases(limit = limit, cursor = cursor).data
-        val items = data?.items.orEmpty().map { it.toDomain() }.distinctBy { it.id }
+        val items = data?.items.orEmpty().mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
         NewReleasesPage(
             items = items,
             hasMore = data != null && data.hasMore && !data.nextCursor.isNullOrBlank(),
@@ -441,13 +468,13 @@ class MusicRepository(
 
     suspend fun getSimilarTracks(trackId: String, limit: Int = 20): Result<List<Track>> = runCatching {
         api.getSimilarTracks(trackId = trackId, limit = limit).data?.items.orEmpty()
-            .filter { it.id != trackId }
-            .map { it.toDomain() }
+            .filter { it.resolvedId() != trackId }
+            .mapNotNull { it.toDomainOrNull() }
             .distinctBy { it.id }
     }
 
     suspend fun getPopularTracks(limit: Int = 30): Result<List<Track>> = runCatching {
-        api.getPopular(limit = limit).data.orEmpty().map { it.toDomain() }.distinctBy { it.id }
+        api.getPopular(limit = limit).data.orEmpty().mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
     }
 
     suspend fun resolvePlaybackTrack(trackId: String, forceRefresh: Boolean = false): Result<Track> = runCatching {
@@ -457,7 +484,7 @@ class MusicRepository(
                 ?.let { return@runCatching it }
         }
         val res = api.getPlaybackTrack(trackId)
-        val domain = (res.data ?: error(res.message ?: "آهنگ یافت نشد.")).toDomain()
+        val domain = res.data?.toDomainOrNull() ?: error(res.message ?: "آهنگ یافت نشد.")
         if (!domain.streamUrl.isNullOrBlank()) {
             trackMetaCache[trackId] = domain
         }
@@ -496,17 +523,17 @@ class MusicRepository(
     suspend fun search(query: String): Result<SearchResults> = runCatching {
         val data = api.search(query.trim()).data ?: SearchResponseDto()
         SearchResults(
-            tracks = data.tracks.map { it.toDomain() },
-            artists = data.artists.map { it.toDomain() },
-            albums = data.albums.map { it.toDomain() },
-            playlists = data.playlists.map { it.toDomain() },
+            tracks = data.tracks.mapNotNull { it.toDomainOrNull() }.distinctBy { it.id },
+            artists = data.artists.map { it.toDomain() }.distinctBy { it.id },
+            albums = data.albums.map { it.toDomain() }.distinctBy { it.id },
+            playlists = data.playlists.map { it.toDomain() }.distinctBy { it.id },
         )
     }
 
     suspend fun getAlbumDetail(albumId: String): Result<Pair<Album, List<Track>>> = runCatching {
         coroutineScope {
             val album = async { api.getAlbum(albumId).toDomain() }
-            val tracks = async { api.getAlbumTracks(albumId).map { it.toDomain() } }
+            val tracks = async { api.getAlbumTracks(albumId).mapNotNull { it.toDomainOrNull() }.distinctBy { it.id } }
             album.await() to tracks.await()
         }
     }
@@ -514,7 +541,7 @@ class MusicRepository(
     suspend fun getArtistDetail(artistId: String): Result<Pair<Artist, List<Track>>> = runCatching {
         coroutineScope {
             val artist = async { api.getArtist(artistId).toDomain() }
-            val tracks = async { api.getArtistTopTracks(artistId).map { it.toDomain() } }
+            val tracks = async { api.getArtistTopTracks(artistId).mapNotNull { it.toDomainOrNull() }.distinctBy { it.id } }
             artist.await() to tracks.await()
         }
     }
@@ -536,11 +563,11 @@ class MusicRepository(
     }
 
     suspend fun getRecentlyPlayed(limit: Int = 30): Result<List<Track>> = runCatching {
-        api.getRecentlyPlayed(limit).data?.items.orEmpty().map { it.toDomain() }
+        api.getRecentlyPlayed(limit).data?.items.orEmpty().mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
     }
 
     suspend fun getTracksByGenre(genre: String, limit: Int = 20): Result<List<Track>> = runCatching {
-        api.getTracksByGenre(genre, limit).data?.items.orEmpty().map { it.toDomain() }
+        api.getTracksByGenre(genre, limit).data?.items.orEmpty().mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
     }
 
     suspend fun toggleLikeTrack(track: Track): Result<Boolean> {
@@ -599,9 +626,62 @@ class MusicRepository(
         Unit
     }
 
-    suspend fun renamePlaylist(playlistId: String, newName: String): Result<Playlist> = runCatching {
-        api.updatePlaylist(playlistId, UpdatePlaylistBody(name = newName.trim()))
-            .data?.toDomain() ?: error("تغییر نام پلی‌لیست ناموفق بود.")
+    suspend fun updatePlaylist(
+        playlistId: String,
+        name: String,
+        description: String? = null,
+        coverUrl: String? = null,
+        isPublic: Boolean = true,
+    ): Result<Playlist> = runCatching {
+        api.updatePlaylist(
+            playlistId,
+            UpdatePlaylistBody(
+                name = name.trim(),
+                description = description?.takeIf { it.isNotBlank() },
+                coverUrl = coverUrl?.takeIf { it.isNotBlank() },
+                isPublic = isPublic,
+            ),
+        ).data?.toDomain() ?: error("به‌روزرسانی پلی‌لیست ناموفق بود.")
+    }
+
+    suspend fun renamePlaylist(
+        playlistId: String,
+        newName: String,
+        description: String? = null,
+        coverUrl: String? = null,
+        isPublic: Boolean = true,
+    ): Result<Playlist> = updatePlaylist(
+        playlistId = playlistId,
+        name = newName,
+        description = description,
+        coverUrl = coverUrl,
+        isPublic = isPublic,
+    )
+
+    suspend fun getFollowersCount(userId: String): Result<Int> = runCatching {
+        if (userId.isBlank()) return@runCatching 0
+        api.getUserFollowers(userId, limit = 1, offset = 0).resolvedTotalCount()
+    }
+
+    suspend fun getFollowingCount(userId: String): Result<Int> = runCatching {
+        if (userId.isBlank()) return@runCatching 0
+        api.getUserFollowing(userId, limit = 1, offset = 0).resolvedTotalCount()
+    }
+
+    suspend fun getUserMusicStatus(userId: String): Result<Track?> = runCatching {
+        if (userId.isBlank()) return@runCatching null
+        val dto = api.getUserMusicStatus(userId).data ?: return@runCatching null
+        if (!dto.playing) return@runCatching null
+        val t = dto.track ?: return@runCatching null
+        val tid = t.id.ifBlank { t.trackIdSnake.orEmpty() }
+        if (tid.isBlank()) return@runCatching null
+        Track(
+            id = tid,
+            title = t.title,
+            artistName = t.artistName ?: t.artistNameSnake.orEmpty(),
+            coverUrl = (t.coverUrl ?: t.coverUrlSnake)?.let { normalizeUrl(it) },
+            streamUrl = "${apiBaseUrl.trimEnd('/')}/player/tracks/$tid/stream",
+        )
     }
 
     suspend fun addTrackToPlaylist(playlistId: String, trackId: String): Result<Unit> = runCatching {

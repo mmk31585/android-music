@@ -11,9 +11,9 @@ import retrofit2.http.Query
 
 @Serializable
 data class ListeningPartyDto(
-    val id: String,
+    val id: String = "",
     @SerialName("host_id") val hostId: String = "",
-    val title: String,
+    val title: String = "",
     val description: String? = null,
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("current_track_cover") val currentTrackCover: String? = null,
@@ -25,7 +25,7 @@ data class ListeningPartyDto(
 
 @Serializable
 data class CreatePartyBody(
-    val title: String,
+    val title: String = "",
     @SerialName("is_public") val isPublic: Boolean = true,
     val description: String? = null,
     @SerialName("track_id") val trackId: String? = null,
@@ -33,8 +33,8 @@ data class CreatePartyBody(
 
 @Serializable
 data class PartyTrackSummaryDto(
-    val id: String,
-    val title: String,
+    val id: String = "",
+    val title: String = "",
     @SerialName("artist_name") val artistName: String = "",
     @SerialName("cover_url") val coverUrl: String? = null,
     @SerialName("duration_seconds") val durationSeconds: Int? = null,
@@ -42,14 +42,14 @@ data class PartyTrackSummaryDto(
 
 @Serializable
 data class PartyNowPlayingDto(
-    val track: PartyTrackSummaryDto,
+    val track: PartyTrackSummaryDto = PartyTrackSummaryDto(),
     val source: String = "vote",
 )
 
 @Serializable
 data class PartyCandidateDto(
-    val id: String,
-    val track: PartyTrackSummaryDto,
+    val id: String = "",
+    val track: PartyTrackSummaryDto = PartyTrackSummaryDto(),
     @SerialName("vote_count") val voteCount: Int = 0,
     @SerialName("has_voted") val hasVoted: Boolean = false,
 )
@@ -62,7 +62,7 @@ data class PartyQueueStateDto(
 
 @Serializable
 data class SuggestTrackBody(
-    @SerialName("track_id") val trackId: String,
+    @SerialName("track_id") val trackId: String = "",
 )
 
 interface PartyApi {

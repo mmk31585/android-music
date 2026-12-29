@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.muse.app.core.datastore.UserPreferencesStore
+import ir.muse.app.core.designsystem.MuseAddToPlaylistDialog
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
@@ -146,6 +147,7 @@ fun SearchScreen(
         emptyList()
     }
     var actionTrack by remember { mutableStateOf<Track?>(null) }
+    var playlistDialogTrack by remember { mutableStateOf<Track?>(null) }
     val colorScheme = MaterialTheme.colorScheme
 
     LaunchedEffect(isOnline) {
@@ -160,8 +162,16 @@ fun SearchScreen(
             onPlayNext = onPlayNext?.let { cb -> { cb(t) } },
             onAddToQueue = onAddToQueue?.let { cb -> { cb(t) } },
             onStartRadio = onStartRadio?.let { cb -> { cb(t) } },
+            onAddToPlaylist = if (!isGuest) { { playlistDialogTrack = t } } else null,
             onOpenArtist = onOpenArtist,
             onOpenAlbum = onOpenAlbum,
+        )
+    }
+    playlistDialogTrack?.let { t ->
+        MuseAddToPlaylistDialog(
+            track = t,
+            musicRepository = musicRepository,
+            onDismiss = { playlistDialogTrack = null },
         )
     }
 

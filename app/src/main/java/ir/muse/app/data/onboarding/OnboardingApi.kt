@@ -11,8 +11,8 @@ import retrofit2.http.Query
 
 @Serializable
 data class GenreDto(
-    val id: String,
-    val name: String,
+    val id: String = "",
+    val name: String = "",
     val slug: String = "",
 )
 

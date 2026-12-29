@@ -4,13 +4,62 @@ import androidx.annotation.DrawableRes
 import ir.muse.app.R
 
 data class User(
-    val id: String,
-    val username: String,
-    val displayName: String,
+    val id: String = "",
+    val username: String = "",
+    val displayName: String = "",
+    val email: String? = null,
+    val phone: String? = null,
     val bio: String = "",
     val avatarUrl: String? = null,
     val role: String = "user",
+    val followersCount: Int = 0,
+    val followingCount: Int = 0,
+    val playlistsCount: Int = 0,
+    val likedTracksCount: Int = 0,
 )
+
+/**
+ * Resolves relative media/avatar URLs (e.g. `/uploads/...`, `/assets/...`, `/api/...`)
+ * against the API base URL origin while leaving absolute http(s) URLs untouched.
+ */
+fun resolveAssetUrl(rawUrl: String?, apiBaseUrl: String): String? {
+    val clean = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (clean.startsWith("http://", ignoreCase = true) ||
+        clean.startsWith("https://", ignoreCase = true)
+    ) {
+        return clean
+    }
+    if (clean.startsWith("//")) return "https:$clean"
+    val origin = apiBaseUrl.trim()
+        .substringBefore("/api/")
+        .trimEnd('/')
+    if (origin.isEmpty()) return clean
+    return if (clean.startsWith("/")) "$origin$clean" else "$origin/$clean"
+}
+
+/**
+ * Computes 1–2 character initials for avatar fallbacks from displayName or username.
+ */
+fun avatarInitials(displayName: String?, username: String?): String {
+    val source = displayName?.trim()?.takeIf { it.isNotEmpty() }
+        ?: username?.trim()?.takeIf { it.isNotEmpty() }
+        ?: return "م"
+    val parts = source.split(Regex("\\s+")).filter { it.isNotBlank() }
+    return when {
+        parts.size >= 2 -> "${parts[0].first()}${parts[1].first()}".uppercase()
+        else -> source.take(2).uppercase()
+    }
+}
+
+/**
+ * Checks whether two avatar URLs refer to the same asset, matching both
+ * relative server paths (e.g. `/assets/avatars/...`) and normalized full URLs.
+ */
+fun avatarUrlsMatch(selectedUrl: String?, candidateServerUrl: String): Boolean {
+    val selected = selectedUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+    val candidate = candidateServerUrl.trim()
+    return selected == candidate || selected.endsWith(candidate)
+}
 
 data class PresetAvatar(
     val id: String,

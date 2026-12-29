@@ -27,7 +27,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,9 +61,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Color
 import ir.muse.app.core.designsystem.DangerCoral
+import ir.muse.app.core.designsystem.MuseAddToPlaylistDialog
 import ir.muse.app.core.designsystem.MuseArtworkImage
 import ir.muse.app.core.designsystem.MuseEmptyState
 import ir.muse.app.core.designsystem.MuseErrorState
+import ir.muse.app.core.designsystem.MusePlaylistCover
 import ir.muse.app.core.designsystem.MuseShimmerBox
 import ir.muse.app.core.designsystem.MuseTrackActionsSheet
 import ir.muse.app.core.designsystem.MuseTrackRow
@@ -95,6 +99,7 @@ fun DetailScreen(
     val colorScheme = MaterialTheme.colorScheme
     val likedIds by musicRepository.likedTrackIds.collectAsState()
     var actionTrack by remember { mutableStateOf<Track?>(null) }
+    var playlistDialogTrack by remember { mutableStateOf<Track?>(null) }
     actionTrack?.let { t ->
         MuseTrackActionsSheet(
             track = t,
@@ -103,12 +108,22 @@ fun DetailScreen(
             onPlayNext = onPlayNext?.let { cb -> { cb(t) } },
             onAddToQueue = onAddToQueue?.let { cb -> { cb(t) } },
             onStartRadio = onStartRadio?.let { cb -> { cb(t) } },
+            onAddToPlaylist = if (!isGuest) { { playlistDialogTrack = t } } else null,
             onOpenArtist = onOpenArtist,
             onOpenAlbum = onOpenAlbum,
         )
     }
+    playlistDialogTrack?.let { t ->
+        MuseAddToPlaylistDialog(
+            track = t,
+            musicRepository = musicRepository,
+            onDismiss = { playlistDialogTrack = null },
+        )
+    }
     var title by remember(target) { mutableStateOf("") }
     var subtitle by remember(target) { mutableStateOf("") }
+    var playlistDescription by remember(target) { mutableStateOf("") }
+    var playlistIsPublic by remember(target) { mutableStateOf(true) }
     var coverUrl by remember(target) { mutableStateOf<String?>(null) }
     var tracks by remember(target) { mutableStateOf<List<Track>>(emptyList()) }
     var loading by remember(target) { mutableStateOf(true) }
@@ -124,13 +139,19 @@ fun DetailScreen(
     var suggestedTracks by remember(target) { mutableStateOf<List<Track>>(emptyList()) }
     var addingTrackIds by remember(target) { mutableStateOf<Set<String>>(emptySet()) }
 
-    LaunchedEffect(target, isGuest) {
+    LaunchedEffect(target, isGuest, tracks.firstOrNull()?.id) {
         if (target is DetailTarget.Playlist && !isGuest) {
-            musicRepository.getRandomTracks(limit = 16)
-                .onSuccess { fetched ->
-                    val existing = tracks.map { it.id }.toSet()
-                    suggestedTracks = fetched.filter { it.id !in existing }.take(8)
-                }
+            val seedId = tracks.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+            val smart = if (seedId != null) {
+                musicRepository.getSimilarTracks(seedId, limit = 12).getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val pool = smart.ifEmpty {
+                musicRepository.getRandomTracks(limit = 16).getOrDefault(emptyList())
+            }
+            val existing = tracks.map { it.id }.toSet()
+            suggestedTracks = pool.filter { it.id.isNotBlank() && it.id !in existing }.distinctBy { it.id }.take(8)
         }
     }
 
@@ -154,7 +175,13 @@ fun DetailScreen(
                         if (trimmed.isEmpty()) return@TextButton
                         showRenameDialog = false
                         scope.launch {
-                            musicRepository.renamePlaylist(target.id, trimmed)
+                            musicRepository.renamePlaylist(
+                                playlistId = target.id,
+                                newName = trimmed,
+                                description = playlistDescription,
+                                coverUrl = coverUrl,
+                                isPublic = playlistIsPublic,
+                            )
                                 .onSuccess { title = it.name.ifBlank { trimmed } }
                         }
                     },
@@ -205,7 +232,7 @@ fun DetailScreen(
                     title = album.title
                     subtitle = album.artistName
                     coverUrl = album.coverUrl
-                    tracks = list
+                    tracks = list.distinctBy { it.id }
                 }
                 .onFailure { error = it.message ?: "خطا در دریافت آلبوم" }
 
@@ -214,16 +241,23 @@ fun DetailScreen(
                     title = artist.name
                     subtitle = "${artist.followersCount} دنبال‌کننده"
                     coverUrl = artist.imageUrl
-                    tracks = list
+                    tracks = list.distinctBy { it.id }
+                    if (!isGuest) {
+                        val followed = musicRepository.getFollowedArtists().getOrDefault(emptyList())
+                        isFollowing = followed.any { it.id == artist.id }
+                    }
                 }
                 .onFailure { error = it.message ?: "خطا در دریافت هنرمند" }
 
             is DetailTarget.Playlist -> musicRepository.getPlaylist(target.id)
                 .onSuccess { pl ->
                     title = pl.name
-                    subtitle = "${pl.trackCount} آهنگ"
+                    playlistDescription = pl.description
+                    playlistIsPublic = pl.isPublic
+                    val distinctTracks = pl.tracks.distinctBy { it.id }
+                    subtitle = "${distinctTracks.size} آهنگ • ${if (pl.isPublic) "عمومی" else "خصوصی"}"
                     coverUrl = pl.coverUrl
-                    tracks = pl.tracks.distinctBy { it.id }
+                    tracks = distinctTracks
                 }
                 .onFailure { error = it.message ?: "خطا در دریافت پلی‌لیست" }
 
@@ -314,6 +348,35 @@ fun DetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IconButton(
                         onClick = {
+                            val nextPublic = !playlistIsPublic
+                            playlistIsPublic = nextPublic
+                            subtitle = "${tracks.size} آهنگ • ${if (nextPublic) "عمومی" else "خصوصی"}"
+                            scope.launch {
+                                musicRepository.updatePlaylist(
+                                    playlistId = target.id,
+                                    name = title,
+                                    description = playlistDescription,
+                                    coverUrl = coverUrl,
+                                    isPublic = nextPublic,
+                                ).onFailure {
+                                    playlistIsPublic = !nextPublic
+                                    subtitle = "${tracks.size} آهنگ • ${if (!nextPublic) "عمومی" else "خصوصی"}"
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    ) {
+                        Icon(
+                            imageVector = if (playlistIsPublic) Icons.Rounded.Public else Icons.Rounded.Lock,
+                            contentDescription = if (playlistIsPublic) "تبدیل به خصوصی" else "تبدیل به عمومی",
+                            tint = if (playlistIsPublic) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
                             renameText = title
                             showRenameDialog = true
                         },
@@ -392,6 +455,15 @@ fun DetailScreen(
                                         modifier = Modifier.size(64.dp),
                                     )
                                 }
+                            } else if (target is DetailTarget.Playlist) {
+                                MusePlaylistCover(
+                                    coverUrl = coverUrl,
+                                    tracks = tracks,
+                                    contentDescription = title,
+                                    modifier = Modifier.size(172.dp),
+                                    shape = MaterialTheme.shapes.extraLarge,
+                                    iconSize = 52.dp,
+                                )
                             } else {
                                 MuseArtworkImage(
                                     url = coverUrl,
@@ -505,7 +577,7 @@ fun DetailScreen(
                                                                 .onFailure { tracks = prevList }
                                                         }
                                                     },
-                                                    modifier = Modifier.size(44.dp),
+                                                    modifier = Modifier.size(48.dp),
                                                 ) {
                                                     Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "انتقال به بالا", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                                 }
@@ -523,7 +595,7 @@ fun DetailScreen(
                                                                 .onFailure { tracks = prevList }
                                                         }
                                                     },
-                                                    modifier = Modifier.size(44.dp),
+                                                    modifier = Modifier.size(48.dp),
                                                 ) {
                                                     Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "انتقال به پایین", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                                 }
@@ -532,10 +604,13 @@ fun DetailScreen(
                                                 onClick = {
                                                     scope.launch {
                                                         musicRepository.removeTrackFromPlaylist(target.id, track.id)
-                                                            .onSuccess { tracks = tracks.filterNot { it.id == track.id } }
+                                                            .onSuccess {
+                                                                tracks = tracks.filterNot { it.id == track.id }
+                                                                subtitle = "${tracks.size} آهنگ • ${if (playlistIsPublic) "عمومی" else "خصوصی"}"
+                                                            }
                                                     }
                                                 },
-                                                modifier = Modifier.size(44.dp),
+                                                modifier = Modifier.size(48.dp),
                                             ) {
                                                 Icon(Icons.Rounded.Close, contentDescription = "حذف از پلی‌لیست", tint = colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                                             }
@@ -545,73 +620,78 @@ fun DetailScreen(
                                 modifier = Modifier.padding(horizontal = 10.dp),
                             )
                         }
-                        if (target is DetailTarget.Playlist && !isGuest) {
-                            val existingIds = tracks.map { it.id }.toSet()
-                            val availableSuggestions = suggestedTracks.filter { it.id !in existingIds }
-                            if (availableSuggestions.isNotEmpty()) {
-                                item(key = "playlist_suggestions_header") {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(
-                                            text = "پیشنهاد آهنگ برای این پلی‌لیست",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = colorScheme.onSurface,
-                                            fontWeight = FontWeight.Bold,
-                                        )
-                                        Text(
-                                            text = "با یک ضربه به پلی‌لیست اضافه کنید",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                items(
-                                    items = availableSuggestions,
-                                    key = { "sug_${it.id}" },
-                                ) { sugTrack ->
-                                    val isAdding = sugTrack.id in addingTrackIds
-                                    MuseTrackRow(
-                                        track = sugTrack,
-                                        isActive = sugTrack.id == currentTrackId,
-                                        isLiked = sugTrack.id in likedIds,
-                                        onClick = { onPlayTrack(sugTrack, availableSuggestions) },
-                                        trailing = {
-                                            IconButton(
-                                                enabled = !isAdding,
-                                                onClick = {
-                                                    addingTrackIds = addingTrackIds + sugTrack.id
-                                                    scope.launch {
-                                                        musicRepository.addTrackToPlaylist(target.id, sugTrack.id)
-                                                            .onSuccess {
-                                                                tracks = tracks + sugTrack
-                                                                suggestedTracks = suggestedTracks.filterNot { it.id == sugTrack.id }
-                                                                subtitle = "${tracks.size} آهنگ"
-                                                            }
-                                                        addingTrackIds = addingTrackIds - sugTrack.id
-                                                    }
-                                                },
-                                                modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(CircleShape)
-                                                    .background(colorScheme.primaryContainer),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Add,
-                                                    contentDescription = "افزودن به پلی‌لیست",
-                                                    tint = colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            }
-                                        },
-                                        modifier = Modifier.padding(horizontal = 10.dp),
+                    }
+
+                    if (target is DetailTarget.Playlist && !isGuest) {
+                        val existingIds = tracks.map { it.id }.toSet()
+                        val availableSuggestions = suggestedTracks.filter { it.id !in existingIds }
+                        if (availableSuggestions.isNotEmpty()) {
+                            item(key = "playlist_suggestions_header") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "پیشنهاد آهنگ برای این پلی‌لیست",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = "با یک ضربه به پلی‌لیست اضافه کنید",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
+                            items(
+                                items = availableSuggestions,
+                                key = { "sug_${it.id}" },
+                            ) { sugTrack ->
+                                val isAdding = sugTrack.id in addingTrackIds
+                                MuseTrackRow(
+                                    track = sugTrack,
+                                    isActive = sugTrack.id == currentTrackId,
+                                    isLiked = sugTrack.id in likedIds,
+                                    onClick = { onPlayTrack(sugTrack, availableSuggestions) },
+                                    trailing = {
+                                        IconButton(
+                                            enabled = !isAdding,
+                                            onClick = {
+                                                if (sugTrack.id.isBlank()) return@IconButton
+                                                addingTrackIds = addingTrackIds + sugTrack.id
+                                                scope.launch {
+                                                    musicRepository.addTrackToPlaylist(target.id, sugTrack.id)
+                                                        .onSuccess {
+                                                            tracks = (tracks + sugTrack).distinctBy { it.id }
+                                                            suggestedTracks = suggestedTracks.filterNot { it.id == sugTrack.id }
+                                                            subtitle = "${tracks.size} آهنگ • ${if (playlistIsPublic) "عمومی" else "خصوصی"}"
+                                                        }
+                                                    addingTrackIds = addingTrackIds - sugTrack.id
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(CircleShape)
+                                                .background(colorScheme.primaryContainer),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Add,
+                                                contentDescription = "افزودن به پلی‌لیست",
+                                                tint = colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                )
+                            }
                         }
+                    }
+
+                    if (tracks.isNotEmpty()) {
                         if (target is DetailTarget.NewReleases && hasMoreNewReleases) {
                             item {
                                 Box(
