@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -120,6 +121,18 @@ fun DetailScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     var renameText by remember(title) { mutableStateOf(title) }
+    var suggestedTracks by remember(target) { mutableStateOf<List<Track>>(emptyList()) }
+    var addingTrackIds by remember(target) { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(target, isGuest) {
+        if (target is DetailTarget.Playlist && !isGuest) {
+            musicRepository.getRandomTracks(limit = 16)
+                .onSuccess { fetched ->
+                    val existing = tracks.map { it.id }.toSet()
+                    suggestedTracks = fetched.filter { it.id !in existing }.take(8)
+                }
+        }
+    }
 
     if (showRenameDialog && target is DetailTarget.Playlist) {
         AlertDialog(
@@ -531,6 +544,73 @@ fun DetailScreen(
                                 } else null,
                                 modifier = Modifier.padding(horizontal = 10.dp),
                             )
+                        }
+                        if (target is DetailTarget.Playlist && !isGuest) {
+                            val existingIds = tracks.map { it.id }.toSet()
+                            val availableSuggestions = suggestedTracks.filter { it.id !in existingIds }
+                            if (availableSuggestions.isNotEmpty()) {
+                                item(key = "playlist_suggestions_header") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "پیشنهاد آهنگ برای این پلی‌لیست",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = colorScheme.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        Text(
+                                            text = "با یک ضربه به پلی‌لیست اضافه کنید",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                items(
+                                    items = availableSuggestions,
+                                    key = { "sug_${it.id}" },
+                                ) { sugTrack ->
+                                    val isAdding = sugTrack.id in addingTrackIds
+                                    MuseTrackRow(
+                                        track = sugTrack,
+                                        isActive = sugTrack.id == currentTrackId,
+                                        isLiked = sugTrack.id in likedIds,
+                                        onClick = { onPlayTrack(sugTrack, availableSuggestions) },
+                                        trailing = {
+                                            IconButton(
+                                                enabled = !isAdding,
+                                                onClick = {
+                                                    addingTrackIds = addingTrackIds + sugTrack.id
+                                                    scope.launch {
+                                                        musicRepository.addTrackToPlaylist(target.id, sugTrack.id)
+                                                            .onSuccess {
+                                                                tracks = tracks + sugTrack
+                                                                suggestedTracks = suggestedTracks.filterNot { it.id == sugTrack.id }
+                                                                subtitle = "${tracks.size} آهنگ"
+                                                            }
+                                                        addingTrackIds = addingTrackIds - sugTrack.id
+                                                    }
+                                                },
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colorScheme.primaryContainer),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Add,
+                                                    contentDescription = "افزودن به پلی‌لیست",
+                                                    tint = colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                    )
+                                }
+                            }
                         }
                         if (target is DetailTarget.NewReleases && hasMoreNewReleases) {
                             item {

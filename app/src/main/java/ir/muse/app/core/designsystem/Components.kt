@@ -137,15 +137,23 @@ fun MuseArtworkImage(
 ) {
     val cleanUrl = url?.trim()?.takeIf { it.isNotEmpty() }
     var retryCount by remember(cleanUrl) { mutableIntStateOf(0) }
-    var isLoading by remember(cleanUrl) { mutableStateOf(cleanUrl != null) }
+    var isLoading by remember(cleanUrl) { mutableStateOf(false) }
+    var hasSucceeded by remember(cleanUrl) { mutableStateOf(false) }
     var hasFailed by remember(cleanUrl) { mutableStateOf(false) }
 
-    // Automatic bounded retry on transient cover failures (e.g. mobile blip)
+    // Safety cap: never leave shimmer stuck indefinitely on missed Coil callbacks.
+    LaunchedEffect(cleanUrl, isLoading) {
+        if (isLoading) {
+            delay(6000L)
+            if (isLoading) isLoading = false
+        }
+    }
+
+    // Automatic bounded retry on transient cover failures (e.g. mobile blip).
     LaunchedEffect(cleanUrl, hasFailed, retryCount) {
         if (cleanUrl != null && hasFailed && retryCount < 2) {
             delay(if (retryCount == 0) 650L else 1500L)
             hasFailed = false
-            isLoading = true
             retryCount++
         }
     }
@@ -181,11 +189,12 @@ fun MuseArtworkImage(
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 onLoading = {
-                    isLoading = true
+                    if (!hasSucceeded) isLoading = true
                     hasFailed = false
                 },
                 onSuccess = {
                     isLoading = false
+                    hasSucceeded = true
                     hasFailed = false
                 },
                 onError = {
@@ -195,9 +204,9 @@ fun MuseArtworkImage(
                 modifier = Modifier.fillMaxSize(),
             )
             AnimatedVisibility(
-                visible = isLoading,
+                visible = isLoading && !hasSucceeded && !hasFailed,
                 enter = fadeIn(tween(120)),
-                exit = fadeOut(tween(220)),
+                exit = fadeOut(tween(180)),
             ) {
                 MuseShimmerBox(
                     modifier = Modifier.fillMaxSize(),

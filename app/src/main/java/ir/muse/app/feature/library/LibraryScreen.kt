@@ -166,10 +166,13 @@ fun LibraryScreen(
                         if (trimmed.isEmpty()) return@Button
                         creating = true
                         scope.launch {
-                            musicRepository.createPlaylist(trimmed).onSuccess {
-                                playlists = listOf(it) + playlists
+                            musicRepository.createPlaylist(trimmed).onSuccess { created ->
+                                playlists = listOf(created) + playlists
                                 newPlaylistName = ""
                                 showCreateDialog = false
+                                if (created.id.isNotBlank()) {
+                                    onOpenPlaylist(created.id)
+                                }
                             }
                             creating = false
                         }

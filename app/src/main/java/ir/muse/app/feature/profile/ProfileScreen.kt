@@ -303,9 +303,9 @@ fun ProfileScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("بروزرسانی برنامه", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+                    Text("اطلاعات و بروزرسانی برنامه", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
                     Text(
-                        text = updateCheckMessage ?: "نسخه فعلی: v${ir.muse.app.BuildConfig.VERSION_NAME}",
+                        text = updateCheckMessage ?: "نسخه v${ir.muse.app.BuildConfig.VERSION_NAME} (بیلد ${ir.muse.app.BuildConfig.VERSION_CODE})",
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
                     )
@@ -340,7 +340,7 @@ fun ProfileScreen(
             Column {
                 Text("حافظه موقت صدا (آفلاین)", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
                 Text(
-                    String.format("%.1f مگابایت", audioCacheMb),
+                    String.format("%.1f مگابایت از ۲۵۰ مگابایت", audioCacheMb),
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                 )

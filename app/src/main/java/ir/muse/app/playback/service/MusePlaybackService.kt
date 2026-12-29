@@ -156,6 +156,21 @@ class MusePlaybackService : MediaSessionService() {
         val cachedDataSourceFactory = CacheDataSource.Factory()
             .setCache(app.container.audioCache)
             .setUpstreamDataSourceFactory(upstreamFactory)
+            // Stable cache key strips volatile AWS SigV4 query parameters so cached
+            // audio tracks stay playable offline even after presigned URLs rotate.
+            .setCacheKeyFactory { dataSpec ->
+                val raw = dataSpec.key ?: dataSpec.uri.toString()
+                val qIdx = raw.indexOf('?')
+                if (qIdx != -1 && (
+                        raw.contains("X-Amz-Signature", ignoreCase = true) ||
+                            raw.contains("X-Amz-Algorithm", ignoreCase = true)
+                        )
+                ) {
+                    raw.substring(0, qIdx)
+                } else {
+                    raw
+                }
+            }
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         val audioAttributes = AudioAttributes.Builder()
