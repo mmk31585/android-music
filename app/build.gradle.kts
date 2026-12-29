@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -11,7 +13,7 @@ val webBaseUrl: String = (project.findProperty("MUSE_WEB_BASE_URL") as? String)
     ?.trimEnd('/')
     ?.takeIf { it.isNotBlank() }
     ?: "https://music-frontend-umber-delta.vercel.app"
-val webHost: String = runCatching { java.net.URI(webBaseUrl).host }
+val webHost: String = runCatching { URI(webBaseUrl).host }
     .getOrNull()
     ?.takeIf { it.isNotBlank() }
     ?: "music-frontend-umber-delta.vercel.app"
