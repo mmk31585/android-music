@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
@@ -218,6 +219,7 @@ private fun LockScreenPlayerScreen(
     var showFullLyrics by remember { mutableStateOf(false) }
     var lyrics by remember(track.id) { mutableStateOf<Lyrics?>(null) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
+    var showQueueDialog by remember { mutableStateOf(false) }
     var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var isLoadingPlaylists by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
@@ -339,6 +341,20 @@ private fun LockScreenPlayerScreen(
                             imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
                             tint = if (isLiked) accent else Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { showQueueDialog = true },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = "صف پخش",
+                            tint = Color.White.copy(alpha = 0.88f),
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -779,6 +795,99 @@ private fun LockScreenPlayerScreen(
                                 tint = if (state.repeatMode != RepeatMode.OFF) accent else Color.White.copy(alpha = 0.72f),
                                 modifier = Modifier.size(24.dp),
                             )
+                        }
+                    }
+                }
+            }
+
+            if (showQueueDialog) {
+                Dialog(onDismissRequest = { showQueueDialog = false }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(Color(0xFF141922))
+                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp))
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "صف پخش (${state.queue.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            TextButton(onClick = { showQueueDialog = false }) {
+                                Text("بستن", color = Color.White.copy(alpha = 0.72f))
+                            }
+                        }
+                        if (state.queue.isEmpty()) {
+                            Text(
+                                text = "صف پخش خالی است.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.65f),
+                                modifier = Modifier.padding(vertical = 12.dp),
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(300.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                itemsIndexed(
+                                    items = state.queue,
+                                    key = { idx, item -> "lock_q_${idx}_${item.id}" },
+                                ) { idx, qTrack ->
+                                    val isCurrent = idx == state.currentIndex
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (isCurrent) accent.copy(alpha = 0.18f)
+                                                else Color.White.copy(alpha = 0.06f),
+                                            )
+                                            .clickable {
+                                                controller.playFromQueueIndex(idx)
+                                                showQueueDialog = false
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        MuseArtworkImage(
+                                            url = qTrack.coverUrl,
+                                            contentDescription = qTrack.title,
+                                            modifier = Modifier.size(40.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            iconSize = 18.dp,
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = qTrack.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = if (isCurrent) accent else Color.White,
+                                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = qTrack.artistName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White.copy(alpha = 0.62f),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
