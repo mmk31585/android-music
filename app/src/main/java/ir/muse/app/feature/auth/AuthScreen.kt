@@ -230,18 +230,28 @@ fun AuthScreen(
                     label = "authStep",
                 ) { currentStep ->
                     when (currentStep) {
-                        AuthStep.PHONE -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("ورود به میوز", style = MaterialTheme.typography.headlineSmall)
+                        AuthStep.PHONE -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 Text(
-                                    "با گوگل یا شماره موبایل، چند ثانیه‌ای وارد شو.",
+                                    "ورود به میوز",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    "با حساب گوگل خود، در چند ثانیه وارد میوز شوید.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
                                 )
                             }
-                            OutlinedButton(
+                            Button(
                                 onClick = {
-                                    if (loading) return@OutlinedButton
+                                    if (loading) return@Button
                                     error = null
                                     loading = true
                                     scope.launch {
@@ -266,31 +276,56 @@ fun AuthScreen(
                                     }
                                 },
                                 enabled = !loading,
-                                modifier = Modifier.fillMaxWidth().height(52.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.dp, Color(0xFF8E918F).copy(alpha = 0.55f)),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color(0xFF131314),
-                                    contentColor = Color(0xFFE3E3E3),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp),
+                                shape = CircleShape,
+                                elevation = ButtonDefaults.buttonElevation(
+                                    defaultElevation = 4.dp,
+                                    pressedElevation = 1.dp,
+                                ),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color.White,
+                                    contentColor = Color(0xFF1F1F1F),
+                                    disabledContainerColor = Color.White.copy(alpha = 0.65f),
+                                    disabledContentColor = Color(0xFF1F1F1F).copy(alpha = 0.6f),
                                 ),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.ic_google_logo),
-                                        contentDescription = null,
+                                if (loading) {
+                                    CircularProgressIndicator(
                                         modifier = Modifier.size(20.dp),
+                                        color = Color(0xFF1F1F1F),
+                                        strokeWidth = 2.dp,
                                     )
-                                    Text(
-                                        text = "ادامه با گوگل",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color(0xFFE3E3E3),
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_google_logo),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                        Text(
+                                            text = "ورود با حساب گوگل",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = Color(0xFF1F1F1F),
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
+                            error?.let { err ->
+                                Text(
+                                    err,
+                                    color = DangerCoral,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            /* Phone OTP login temporarily commented out so users sign in with Google only.
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -322,9 +357,6 @@ fun AuthScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = museTextFieldColors(),
                                 )
-                            }
-                            error?.let { err ->
-                                Text(err, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
                             }
                             Spacer(Modifier.height(4.dp))
                             Button(
@@ -359,6 +391,7 @@ fun AuthScreen(
                                     Text("دریافت کد تأیید", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
+                            */
                             if (onContinueAsGuest != null) {
                                 TextButton(
                                     onClick = onContinueAsGuest,
