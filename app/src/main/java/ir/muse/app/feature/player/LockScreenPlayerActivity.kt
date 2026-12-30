@@ -57,6 +57,9 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -105,6 +108,8 @@ import ir.muse.app.core.designsystem.TextMuted
 import ir.muse.app.data.music.LrcParser
 import ir.muse.app.domain.model.Lyrics
 import ir.muse.app.domain.model.Playlist
+import ir.muse.app.domain.model.RepeatMode
+import ir.muse.app.domain.model.ShuffleMode
 import ir.muse.app.playback.service.MusePlaybackService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -304,12 +309,63 @@ private fun LockScreenPlayerScreen(
                 .padding(horizontal = 24.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Minimal top dismiss row
+            // Minimal top action row: Like + Add to Playlist on one side, Close on the other
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                val result = musicRepository.toggleLikeTrack(track)
+                                result.onSuccess { liked ->
+                                    statusMessage = if (liked) "به علاقه‌مندی‌ها اضافه شد" else "از علاقه‌مندی‌ها حذف شد"
+                                }.onFailure {
+                                    statusMessage = "خطا در ثبت لایک"
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f)),
+                    ) {
+                        Icon(
+                            imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
+                            tint = if (isLiked) accent else Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            showPlaylistPicker = true
+                            isLoadingPlaylists = true
+                            scope.launch {
+                                musicRepository.getMyPlaylists()
+                                    .onSuccess { playlists = it }
+                                    .onFailure { statusMessage = "دریافت پلی‌لیست‌ها ناموفق بود" }
+                                isLoadingPlaylists = false
+                            }
+                        },
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.10f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "افزودن به پلی‌لیست",
+                            tint = Color.White.copy(alpha = 0.88f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 IconButton(
                     onClick = onClose,
                     modifier = Modifier
@@ -643,22 +699,22 @@ private fun LockScreenPlayerScreen(
                     ) {
                         IconButton(
                             onClick = {
-                                scope.launch {
-                                    val result = musicRepository.toggleLikeTrack(track)
-                                    result.onSuccess { liked ->
-                                        statusMessage = if (liked) "به علاقه‌مندی‌ها اضافه شد" else "از علاقه‌مندی‌ها حذف شد"
-                                    }.onFailure {
-                                        statusMessage = "خطا در ثبت لایک"
-                                    }
+                                controller.toggleShuffle()
+                                val nextIdx = (ShuffleMode.entries.indexOf(state.shuffleMode) + 1) % ShuffleMode.entries.size
+                                statusMessage = when (ShuffleMode.entries[nextIdx]) {
+                                    ShuffleMode.OFF -> "پخش تصادفی خاموش"
+                                    ShuffleMode.QUEUE -> "پخش تصادفی صف"
+                                    ShuffleMode.CATALOG -> "پخش تصادفی کاتالوگ"
+                                    ShuffleMode.SIMILAR -> "پخش تصادفی مشابه"
                                 }
                             },
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = if (isLiked) "حذف از علاقه‌مندی‌ها" else "افزودن به علاقه‌مندی‌ها",
-                                tint = if (isLiked) accent else Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.size(26.dp),
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = "پخش تصادفی",
+                                tint = if (state.shuffleMode != ShuffleMode.OFF) accent else Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(24.dp),
                             )
                         }
                         IconButton(
@@ -708,22 +764,20 @@ private fun LockScreenPlayerScreen(
                         }
                         IconButton(
                             onClick = {
-                                showPlaylistPicker = true
-                                isLoadingPlaylists = true
-                                scope.launch {
-                                    musicRepository.getMyPlaylists()
-                                        .onSuccess { playlists = it }
-                                        .onFailure { statusMessage = "دریافت پلی‌لیست‌ها ناموفق بود" }
-                                    isLoadingPlaylists = false
+                                controller.cycleRepeatMode()
+                                statusMessage = when (state.repeatMode) {
+                                    RepeatMode.OFF -> "تکرار همه"
+                                    RepeatMode.ALL -> "تکرار یک آهنگ"
+                                    RepeatMode.ONE -> "تکرار خاموش"
                                 }
                             },
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                contentDescription = "افزودن به پلی‌لیست",
-                                tint = Color.White.copy(alpha = 0.88f),
-                                modifier = Modifier.size(26.dp),
+                                imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = "تکرار",
+                                tint = if (state.repeatMode != RepeatMode.OFF) accent else Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(24.dp),
                             )
                         }
                     }
