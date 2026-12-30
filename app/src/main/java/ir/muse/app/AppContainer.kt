@@ -9,6 +9,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -26,7 +28,6 @@ import ir.muse.app.data.music.OfflinePlaylistStore
 import ir.muse.app.data.music.OfflineTrackStore
 import ir.muse.app.data.onboarding.OnboardingApi
 import ir.muse.app.feature.party.PartyApi
-import ir.muse.app.playback.cache.DynamicCacheEvictor
 import ir.muse.app.playback.controller.PlaybackController
 import ir.muse.app.playback.sync.DeviceRealtimeApi
 import ir.muse.app.playback.sync.DeviceSyncManager
@@ -62,28 +63,35 @@ class AppContainer(context: Context) {
     val tokenStorage = SecureTokenStorage(appContext)
     val userPreferences = UserPreferencesStore(appContext)
 
-    // Dynamic persistent LRU audio cache (default 1 GB, user-configurable up to Unlimited).
-    // Stored in filesDir so Android keeps offline tracks across app updates.
-    val dynamicCacheEvictor = DynamicCacheEvictor(
-        initialMaxBytes = UserPreferencesStore.DEFAULT_OFFLINE_CACHE_LIMIT_MB.toLong() * 1024L * 1024L,
-    )
+    private val cacheConfigPrefs = appContext.getSharedPreferences("muse_cache_config", Context.MODE_PRIVATE)
 
+    // Persistent audio cache (default 1 GB, user-configurable up to Unlimited via NoOpCacheEvictor).
+    // Uses Media3's built-in LeastRecentlyUsedCacheEvictor / NoOpCacheEvictor for maximum reliability.
     val audioCache: SimpleCache by lazy {
         val cacheDir = File(appContext.filesDir, "muse_audio_cache")
+        val limitMb = cacheConfigPrefs.getInt(
+            "limit_mb",
+            UserPreferencesStore.DEFAULT_OFFLINE_CACHE_LIMIT_MB,
+        )
+        val evictor = if (limitMb <= 0) {
+            NoOpCacheEvictor()
+        } else {
+            LeastRecentlyUsedCacheEvictor(limitMb.toLong() * 1024L * 1024L)
+        }
         val dbProvider = StandaloneDatabaseProvider(appContext)
         try {
-            SimpleCache(cacheDir, dynamicCacheEvictor, dbProvider)
+            SimpleCache(cacheDir, evictor, dbProvider)
         } catch (_: Throwable) {
             // Recover cleanly if a previous app version left a corrupted cache index
             runCatching { cacheDir.deleteRecursively() }
             cacheDir.mkdirs()
-            SimpleCache(cacheDir, dynamicCacheEvictor, dbProvider)
+            SimpleCache(cacheDir, evictor, dbProvider)
         }
     }
 
     fun applyOfflineCacheLimitMb(limitMb: Int) {
-        val bytes = if (limitMb <= 0) 0L else limitMb.toLong() * 1024L * 1024L
-        dynamicCacheEvictor.setMaxBytes(bytes, audioCache)
+        val safe = if (limitMb <= 0) 0 else limitMb.coerceAtLeast(250)
+        cacheConfigPrefs.edit().putInt("limit_mb", safe).apply()
     }
 
     /**
