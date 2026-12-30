@@ -47,7 +47,7 @@ class MusicRepository(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
 ) {
     companion object {
-        const val PLAYBACK_CACHE_TTL_MS = 5L * 60L * 1000L
+        const val PLAYBACK_CACHE_TTL_MS = 15L * 60L * 1000L
         const val PLAYBACK_CACHE_MAX_ENTRIES = 100
         const val PRESIGN_EXPIRY_SAFETY_BUFFER_MS = 60L * 1000L
     }

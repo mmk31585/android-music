@@ -466,7 +466,8 @@ class PlaybackController(
                 return@launch
             }
             if (mc.isPlaying) {
-                animateVolume(mc, from = 1f, to = 0.05f, durationMs = 180L, steps = 6)
+                // Keep track switch snappy (60ms fade) so mc.prepare()/play() starts right away.
+                animateVolume(mc, from = 1f, to = 0.05f, durationMs = 60L, steps = 3)
                 if (queueGen != gen) {
                     runCatching { mc.volume = 1f }
                     return@launch
@@ -476,7 +477,16 @@ class PlaybackController(
             mc.shuffleModeEnabled = _state.value.shuffleMode == ShuffleMode.QUEUE
             mc.prepare()
             mc.play()
-            fadeIn(mc, durationMs = 280L)
+            fadeIn(mc, durationMs = 180L)
+
+            // Warm the next track's metadata + presigned URL in the background for instant skips.
+            updatedQueue.getOrNull(startIndex + 1)?.let { nextTrack ->
+                if (nextTrack.id.isNotBlank() && nextTrack.id != resolvedTrack.id) {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching { musicRepository.resolvePlaybackTrack(nextTrack.id) }
+                    }
+                }
+            }
 
             // When playing a single track (e.g. from Search) with autoplay enabled, or in SIMILAR/CATALOG shuffle mode,
             // automatically expand the queue with similar/catalog tracks so playback continues.
