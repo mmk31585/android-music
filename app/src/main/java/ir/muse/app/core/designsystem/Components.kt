@@ -1487,37 +1487,36 @@ fun MuseOfflineTracksView(
                     color = colorScheme.onSurfaceVariant,
                 )
             }
-            return@Column
-        }
-
-        tracks.distinctBy { it.id }.forEach { track ->
-            val trackBytes = cachedSizes[track.id] ?: 0L
-            val badge = if (trackBytes > 0L) formatCachedBytes(trackBytes) else "آفلاین"
-            MuseTrackRow(
-                track = track,
-                isActive = track.id == currentTrackId,
-                isLiked = likedIds.contains(track.id),
-                onToggleLike = onToggleLike?.let { cb -> { cb(track) } },
-                trailing = onRemoveTrack?.let { removeCb ->
-                    {
-                        IconButton(
-                            onClick = { removeCb(track) },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "حذف از حافظه",
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
+        } else {
+            tracks.distinctBy { it.id }.forEach { track ->
+                val trackBytes = cachedSizes[track.id] ?: 0L
+                val badge = if (trackBytes > 0L) formatCachedBytes(trackBytes) else "آفلاین"
+                MuseTrackRow(
+                    track = track,
+                    isActive = track.id == currentTrackId,
+                    isLiked = likedIds.contains(track.id),
+                    onToggleLike = onToggleLike?.let { cb -> { cb(track) } },
+                    trailing = onRemoveTrack?.let { removeCb ->
+                        {
+                            IconButton(
+                                onClick = { removeCb(track) },
+                                modifier = Modifier.size(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "حذف از حافظه",
+                                    tint = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
-                    }
-                },
-                onMoreClick = onMoreClick?.let { cb -> { cb(track) } },
-                onClick = { onPlayTrack(track, tracks) },
-                subtitleBadge = badge,
-                modifier = Modifier.padding(horizontal = 10.dp),
-            )
+                    },
+                    onMoreClick = onMoreClick?.let { cb -> { cb(track) } },
+                    onClick = { onPlayTrack(track, tracks) },
+                    subtitleBadge = badge,
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                )
+            }
         }
     }
 }

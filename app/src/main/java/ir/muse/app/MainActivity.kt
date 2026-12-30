@@ -720,7 +720,7 @@ private fun MuseAppRoot(
                                                 }
                                             },
                                             onClearAllOffline = {
-                                                appScope.launch {
+                                                appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                                     container.clearAudioCache()
                                                     container.musicRepository.refreshOfflineTracks()
                                                 }
