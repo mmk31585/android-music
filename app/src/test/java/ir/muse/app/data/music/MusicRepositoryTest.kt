@@ -273,7 +273,7 @@ class MusicRepositoryTest {
     }
 
     @Test
-    fun `resolvePlaybackTrack caches for 5 minutes preserves fresh presign caps expiry and clears on logout`() = runTest {
+    fun `resolvePlaybackTrack caches for 15 minutes preserves fresh presign caps expiry and clears on logout`() = runTest {
         val dateFormat = java.text.SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'", java.util.Locale.US).apply {
             timeZone = java.util.TimeZone.getTimeZone("UTC")
         }
@@ -299,18 +299,18 @@ class MusicRepositoryTest {
         // Fresh presigned URL preserved directly (no /stream bounce)
         val first = repo.resolvePlaybackTrack("p1").getOrThrow()
         assertEquals(freshUrl, first.streamUrl)
-        // Within 5-minute TTL -> cache hit
-        nowMs += 4L * 60L * 1000L
+        // Within 15-minute TTL -> cache hit
+        nowMs += 14L * 60L * 1000L
         val second = repo.resolvePlaybackTrack("p1").getOrThrow()
         assertEquals(freshUrl, second.streamUrl)
         coVerify(exactly = 1) { api.getPlaybackTrack("p1") }
 
-        // Past 5-minute TTL -> re-fetched
+        // Past 15-minute TTL -> re-fetched
         nowMs += 2L * 60L * 1000L
         repo.resolvePlaybackTrack("p1").getOrThrow()
         coVerify(exactly = 2) { api.getPlaybackTrack("p1") }
 
-        // Short presign (180s - 60s buffer = 120s) expires BEFORE 5-min TTL
+        // Short presign (180s - 60s buffer = 120s) expires BEFORE 15-min TTL
         nowMs = dateFormat.parse("20261229T120000Z")!!.time
         val shortFirst = repo.resolvePlaybackTrack("p2").getOrThrow()
         assertEquals(shortPresignUrl, shortFirst.streamUrl)
