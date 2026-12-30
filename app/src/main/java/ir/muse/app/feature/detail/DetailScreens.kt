@@ -645,40 +645,56 @@ fun DetailScreen(
                                 contentPadding = PaddingValues(bottom = 176.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                // Full-bleed rectangular artist hero banner (no circle crop)
+                                // Full-bleed atmospheric artist hero banner with subtle ambient aura
                                 item(key = "artist_hero") {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(300.dp)
-                                                .padding(horizontal = 12.dp)
-                                                .clip(RoundedCornerShape(26.dp))
-                                                .background(colorScheme.surfaceContainerHigh),
+                                                .height(340.dp)
+                                                .padding(horizontal = 10.dp)
+                                                .clip(RoundedCornerShape(30.dp))
+                                                .background(colorScheme.surfaceContainerHigh)
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = colorScheme.primary.copy(alpha = 0.22f),
+                                                    shape = RoundedCornerShape(30.dp),
+                                                ),
                                         ) {
                                             MuseArtworkImage(
                                                 url = coverUrl,
                                                 contentDescription = title,
                                                 modifier = Modifier.fillMaxSize(),
-                                                shape = RoundedCornerShape(26.dp),
-                                                iconSize = 72.dp,
+                                                shape = RoundedCornerShape(30.dp),
+                                                iconSize = 84.dp,
                                                 fallbackIcon = Icons.Rounded.Person,
                                             )
-                                            // Smooth bottom gradient scrim for crisp overlaid title
+                                            // Subtle top + smooth deep bottom gradient scrim for rich depth
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
                                                     .background(
                                                         Brush.verticalGradient(
+                                                            0f to Color.Black.copy(alpha = 0.22f),
+                                                            0.35f to Color.Transparent,
+                                                            0.62f to colorScheme.background.copy(alpha = 0.42f),
+                                                            1f to colorScheme.background.copy(alpha = 0.96f),
+                                                        ),
+                                                    ),
+                                            )
+                                            // Soft accent ambient glow near bottom edge
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.radialGradient(
                                                             colors = listOf(
+                                                                colorScheme.primary.copy(alpha = 0.20f),
                                                                 Color.Transparent,
-                                                                Color.Transparent,
-                                                                colorScheme.background.copy(alpha = 0.55f),
-                                                                colorScheme.background.copy(alpha = 0.94f),
                                                             ),
                                                         ),
                                                     ),
@@ -687,16 +703,16 @@ fun DetailScreen(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomStart)
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                                                    .padding(horizontal = 20.dp, vertical = 18.dp),
                                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
                                                     Text(
                                                         text = title,
-                                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                                        style = MaterialTheme.typography.headlineLarge.copy(
                                                             textDirection = TextDirection.Content,
                                                         ),
                                                         color = Color.White,
@@ -709,15 +725,15 @@ fun DetailScreen(
                                                             imageVector = Icons.Rounded.Verified,
                                                             contentDescription = "هنرمند تأییدشده",
                                                             tint = colorScheme.primary,
-                                                            modifier = Modifier.size(22.dp),
+                                                            modifier = Modifier.size(24.dp),
                                                         )
                                                     }
                                                 }
                                                 if (displaySubtitle.isNotBlank()) {
                                                     Text(
                                                         text = displaySubtitle,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = Color.White.copy(alpha = 0.80f),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = Color.White.copy(alpha = 0.84f),
                                                     )
                                                 }
                                             }

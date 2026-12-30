@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -448,46 +450,65 @@ fun ProfileScreen(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("رنگ اصلی برنامه", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(
-                    "turquoise" to "رنگ فیروزه‌ای",
-                    "amber" to "رنگ کهربایی",
-                    "violet" to "رنگ بنفش",
-                    "coral" to "رنگ مرجانی",
-                ).forEach { (name, label) ->
-                    val swatchColor = accentColorForName(name)
-                    val isSelected = accentName == name
-                    Box(
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ir.muse.app.core.designsystem.MuseAccentOptions.forEach { option ->
+                    val swatchColor = if (option.id == "auto") {
+                        accentColorForName("auto")
+                    } else {
+                        option.previewColor
+                    }
+                    val isSelected = accentName == option.id
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(swatchColor)
-                            .then(
-                                if (isSelected) {
-                                    Modifier.border(3.dp, colorScheme.onBackground, CircleShape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .semantics {
-                                contentDescription = label
-                                selected = isSelected
-                            }
+                            .clip(RoundedCornerShape(14.dp))
                             .clickable(role = Role.RadioButton) {
-                                scope.launch { userPreferences?.setAccentColor(name) }
-                            },
-                        contentAlignment = Alignment.Center,
+                                scope.launch { userPreferences?.setAccentColor(option.id) }
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                     ) {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = colorScheme.onPrimary,
-                                modifier = Modifier.size(20.dp),
-                            )
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(3.dp, colorScheme.onBackground, CircleShape)
+                                    } else {
+                                        Modifier.border(1.dp, colorScheme.outlineVariant, CircleShape)
+                                    },
+                                )
+                                .semantics {
+                                    contentDescription = option.labelFa
+                                    selected = isSelected
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colorScheme.onPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
+                        Text(
+                            text = option.labelFa,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isSelected) colorScheme.primary else colorScheme.onSurfaceVariant,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
                     }
                 }
             }

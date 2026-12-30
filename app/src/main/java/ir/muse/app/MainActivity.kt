@@ -419,7 +419,30 @@ private fun MuseAppRoot(
                         },
                     )
                 } else {
-                    Box(modifier = Modifier.fillMaxSize().background(CanvasObsidian)) {
+                    val ambientTint = remember { ir.muse.app.core.designsystem.timeOfDayAmbientTint() }
+                    val primaryAccent = MaterialTheme.colorScheme.primary
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        ambientTint,
+                                        CanvasObsidian,
+                                        CanvasObsidian,
+                                    ),
+                                ),
+                            )
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        primaryAccent.copy(alpha = 0.08f),
+                                        Color.Transparent,
+                                    ),
+                                    radius = 900f,
+                                ),
+                            ),
+                    ) {
                         availableUpdate?.let { update ->
                             LaunchedEffect(update.versionTag) {
                                 updateError = null

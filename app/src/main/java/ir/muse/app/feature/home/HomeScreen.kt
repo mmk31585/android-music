@@ -945,61 +945,6 @@ fun HomeScreen(
                 }
             }
 
-            // Suggested Artists (circular avatars to distinguish from square track covers)
-            val suggestedArtists = buildList {
-                addAll(data.becauseYouListened)
-                addAll(data.recentlyPlayed)
-                addAll(data.forYou)
-                addAll(data.featured)
-                addAll(data.popular)
-                addAll(data.newReleases)
-            }.filter { it.artistId.isNotBlank() && it.artistName.isNotBlank() }
-                .distinctBy { it.artistId }
-                .take(10)
-
-            if (suggestedArtists.isNotEmpty()) {
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        MuseSectionHeader(title = "هنرمندان پیشنهادی")
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            items(suggestedArtists, key = { "art_${it.artistId}" }) { track ->
-                                Column(
-                                    modifier = Modifier
-                                        .width(96.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            if (onOpenArtist != null) onOpenArtist(track.artistId)
-                                            else onPlayTrack(track, listOf(track))
-                                        }
-                                        .padding(vertical = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    MuseArtworkImage(
-                                        url = track.coverUrl,
-                                        contentDescription = track.artistName,
-                                        modifier = Modifier.size(86.dp),
-                                        shape = CircleShape,
-                                        iconSize = 28.dp,
-                                    )
-                                    Text(
-                                        text = track.artistName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             // Trends section (distinct from Popular — prioritizes featured / fresh tracks)
             val popularIds = data.popular.map { it.id }.toSet()
             val trendingTracks = (data.featured + data.discoverWeekly + data.newReleases)
@@ -1108,6 +1053,92 @@ fun HomeScreen(
                                     track = track,
                                     onClick = { onPlayTrack(track, recentItems) },
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Suggested Artists — placed lower on Home and fetches each artist's real portrait image
+            // (instead of reusing the track's cover artwork).
+            val suggestedArtists = buildList {
+                addAll(data.becauseYouListened)
+                addAll(data.recentlyPlayed)
+                addAll(data.forYou)
+                addAll(data.featured)
+                addAll(data.popular)
+                addAll(data.newReleases)
+            }.filter { it.artistId.isNotBlank() && it.artistName.isNotBlank() }
+                .distinctBy { it.artistId }
+                .take(10)
+
+            if (suggestedArtists.isNotEmpty()) {
+                item(key = "home_suggested_artists") {
+                    var artistAvatars by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+                    val artistIdsKey = remember(suggestedArtists) { suggestedArtists.joinToString(",") { it.artistId } }
+                    LaunchedEffect(artistIdsKey) {
+                        val resolved = mutableMapOf<String, String>()
+                        suggestedArtists.forEach { t ->
+                            val cached = artistAvatars[t.artistId]
+                            if (!cached.isNullOrBlank()) {
+                                resolved[t.artistId] = cached
+                            } else {
+                                runCatching {
+                                    musicRepository.getArtistDetail(t.artistId).getOrNull()?.first?.avatarUrl
+                                }.getOrNull()?.takeIf { it.isNotBlank() }?.let { url ->
+                                    resolved[t.artistId] = url
+                                }
+                            }
+                        }
+                        if (resolved.isNotEmpty()) {
+                            artistAvatars = artistAvatars + resolved
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        MuseSectionHeader(title = "هنرمندان پیشنهادی")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(suggestedArtists, key = { "art_${it.artistId}" }) { track ->
+                                val realArtistAvatar = artistAvatars[track.artistId]
+                                Column(
+                                    modifier = Modifier
+                                        .width(104.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            if (onOpenArtist != null) onOpenArtist(track.artistId)
+                                            else onPlayTrack(track, listOf(track))
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(92.dp)
+                                            .clip(CircleShape)
+                                            .border(1.5.dp, colorScheme.primary.copy(alpha = 0.28f), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        MuseArtworkImage(
+                                            url = realArtistAvatar,
+                                            contentDescription = track.artistName,
+                                            modifier = Modifier.fillMaxSize(),
+                                            shape = CircleShape,
+                                            iconSize = 34.dp,
+                                            fallbackIcon = Icons.Rounded.Person,
+                                        )
+                                    }
+                                    Text(
+                                        text = track.artistName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
                             }
                         }
                     }
