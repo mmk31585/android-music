@@ -691,7 +691,7 @@ class DeviceSyncManager(
                     })
                 }
             }
-            handleTransfer(transferId = null, targetId = deviceId, snap = snapObj)
+            handleTransfer(transferId = null, targetId = deviceId, sourceDeviceId = sourceRemoteId, snap = snapObj)
             if (sourceRemoteId != null) {
                 sendRemoteCommandOrTransfer(sourceRemoteId, "PAUSE")
             }
@@ -874,7 +874,7 @@ class DeviceSyncManager(
             val normalized = normalizeRemoteCommand(cmd.command)
             scope.launch(Dispatchers.Main.immediate) {
                 if (normalized == "TRANSFER") {
-                    handleTransfer(cmd.transferId, deviceId, cmd.payload)
+                    handleTransfer(cmd.transferId, deviceId, cmd.sourceDeviceId, cmd.payload)
                 } else {
                     applyRemoteCommand(normalized, cmd.payload ?: buildJsonObject {})
                 }
@@ -1014,9 +1014,10 @@ class DeviceSyncManager(
                     Log.i(TAG, "Received transfer target=$targetId (local=$deviceId session=$sessionDeviceId)")
                     if (!isForThisDevice(targetId)) return
                     val transferId = payload["transferId"].asStringOrNull()
+                    val sourceId = payload["sourceDeviceId"].asStringOrNull()
                     val snap = payload["snapshot"] as? JsonObject
                     scope.launch(Dispatchers.Main.immediate) {
-                        handleTransfer(transferId, targetId, snap)
+                        handleTransfer(transferId, targetId, sourceId, snap)
                     }
                 }
 
@@ -1090,21 +1091,43 @@ class DeviceSyncManager(
         broadcastPlaybackState(playbackController.state.value)
     }
 
-    private suspend fun handleTransfer(transferId: String?, targetId: String, snap: JsonObject?) {
-        // Send immediate ACK so Web never hits its 6s timeout while audio resolves/buffers.
+    private suspend fun handleTransfer(
+        transferId: String?,
+        targetId: String,
+        sourceDeviceId: String?,
+        snap: JsonObject?,
+    ) {
+        // Send immediate ACK over BOTH WebSocket and REST relay so serverless deployments
+        // (e.g. Vercel where WS instances do not share memory) never time out waiting for ACK.
+        val ackPayload = buildJsonObject {
+            put("ok", true)
+            put("activeDeviceId", deviceId)
+            if (!transferId.isNullOrBlank()) put("transferId", transferId)
+        }
         val ack = buildJsonObject {
             put("type", "device.transfer_ack")
-            put(
-                "payload",
-                buildJsonObject {
-                    put("ok", true)
-                    put("activeDeviceId", targetId)
-                    if (!transferId.isNullOrBlank()) put("transferId", transferId)
-                },
-            )
+            put("payload", ackPayload)
         }
         val sent = ws?.send(ack.toString()) ?: false
-        Log.i(TAG, "Sent transfer_ack ok=true sent=$sent target=$targetId")
+        Log.i(TAG, "Sent transfer_ack ok=true wsSent=$sent target=$targetId source=$sourceDeviceId")
+
+        if (!sourceDeviceId.isNullOrBlank() && !isForThisDevice(sourceDeviceId)) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    api.sendCommand(
+                        buildJsonObject {
+                            put("command", "TRANSFER_ACK")
+                            put("targetDeviceId", sourceDeviceId)
+                            put("sourceDeviceId", deviceId)
+                            if (!transferId.isNullOrBlank()) put("transferId", transferId)
+                            put("payload", ackPayload)
+                        },
+                    )
+                }.onFailure { err ->
+                    Log.w(TAG, "REST transfer_ack failed: ${err.message}")
+                }
+            }
+        }
 
         val trackId = snap?.get("trackId").asStringOrNull()
         if (!trackId.isNullOrBlank() && snap != null) {
@@ -1206,10 +1229,11 @@ class DeviceSyncManager(
                 put("payload", statePayload)
             }
             socket.send(frame.toString())
-        } else {
-            scope.launch {
-                runCatching { api.postPlaybackState(statePayload) }
-            }
+        }
+        // Always persist playback state via REST too so Vercel serverless clients polling
+        // GET /devices/state see live track, position, and play/pause state immediately.
+        scope.launch(Dispatchers.IO) {
+            runCatching { api.postPlaybackState(statePayload) }
         }
     }
 
