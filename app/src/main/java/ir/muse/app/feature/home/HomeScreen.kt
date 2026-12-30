@@ -1084,7 +1084,7 @@ fun HomeScreen(
                                 resolved[t.artistId] = cached
                             } else {
                                 runCatching {
-                                    musicRepository.getArtistDetail(t.artistId).getOrNull()?.first?.avatarUrl
+                                    musicRepository.getArtistDetail(t.artistId).getOrNull()?.first?.imageUrl
                                 }.getOrNull()?.takeIf { it.isNotBlank() }?.let { url ->
                                     resolved[t.artistId] = url
                                 }
