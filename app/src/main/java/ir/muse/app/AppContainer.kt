@@ -9,7 +9,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
-import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -33,7 +32,9 @@ import ir.muse.app.playback.sync.DeviceRealtimeApi
 import ir.muse.app.playback.sync.DeviceSyncManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
 import okhttp3.CacheControl
@@ -85,7 +86,9 @@ class AppContainer(context: Context) {
         if (trackId.isBlank() || streamUrl.isBlank()) return@withContext
         val preloadBytes = 2L * 1024L * 1024L // ~2 MB (~60-90s of instant start)
         val alreadyCached = runCatching {
-            audioCache.getCachedBytes(trackId, 0L, preloadBytes)
+            audioCache.getCachedSpans(trackId)
+                .filter { it.isCached }
+                .sumOf { it.length }
         }.getOrDefault(0L)
         if (alreadyCached >= 512L * 1024L) return@withContext
 
@@ -103,14 +106,22 @@ class AppContainer(context: Context) {
             .setLength(preloadBytes)
             .build()
 
-        val writer = CacheWriter(cacheDataSource, dataSpec, ByteArray(32 * 1024), null)
+        val buffer = ByteArray(32 * 1024)
         try {
-            writer.cache()
+            cacheDataSource.open(dataSpec)
+            var totalRead = 0L
+            while (totalRead < preloadBytes) {
+                coroutineContext.ensureActive()
+                val read = cacheDataSource.read(buffer, 0, buffer.size)
+                if (read <= 0) break
+                totalRead += read
+            }
         } catch (e: CancellationException) {
-            writer.cancel()
             throw e
         } catch (_: Throwable) {
             // Non-fatal: ExoPlayer will stream normally if preload is interrupted.
+        } finally {
+            runCatching { cacheDataSource.close() }
         }
     }
 

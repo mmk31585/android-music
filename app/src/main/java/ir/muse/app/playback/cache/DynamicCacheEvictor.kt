@@ -17,10 +17,16 @@ import java.util.concurrent.atomic.AtomicLong
 class DynamicCacheEvictor(initialMaxBytes: Long) : CacheEvictor {
     private val maxBytesRef = AtomicLong(initialMaxBytes.coerceAtLeast(0L))
     private val lock = Any()
-    private val leastRecentlyUsed = TreeSet<CacheSpan> { lhs, rhs ->
-        val delta = lhs.lastTouchTimestamp - rhs.lastTouchTimestamp
-        if (delta == 0L) lhs.compareTo(rhs) else if (delta < 0L) -1 else 1
-    }
+    private val leastRecentlyUsed = TreeSet<CacheSpan>(
+        Comparator { lhs, rhs ->
+            val delta = lhs.lastTouchTimestamp - rhs.lastTouchTimestamp
+            when {
+                delta < 0L -> -1
+                delta > 0L -> 1
+                else -> lhs.compareTo(rhs)
+            }
+        },
+    )
     private var currentSize = 0L
 
     fun getMaxBytes(): Long = maxBytesRef.get()
