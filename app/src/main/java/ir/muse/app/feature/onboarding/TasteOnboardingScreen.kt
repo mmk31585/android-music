@@ -382,84 +382,100 @@ fun TasteOnboardingScreen(
                                             color = colorScheme.onSurfaceVariant,
                                         )
                                     } else {
-                                        FlowRow(
+                                        val genreRows = genres.distinctBy { it.id }.chunked(2)
+                                        val palettePairs = listOf(
+                                            Color(0xFF0F766E) to Color(0xFF134E4A),
+                                            Color(0xFFB45309) to Color(0xFF78350F),
+                                            Color(0xFF1D4ED8) to Color(0xFF1E3A8A),
+                                            Color(0xFF7E22CE) to Color(0xFF4C1D95),
+                                            Color(0xFFBE123C) to Color(0xFF881337),
+                                            Color(0xFF047857) to Color(0xFF064E3B),
+                                        )
+                                        Column(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            genres.forEach { genre ->
-                                                val isSelected = selectedGenreIds.contains(genre.id)
-                                                val chipScale by animateFloatAsState(
-                                                    targetValue = if (isSelected) 1.04f else 1f,
-                                                    animationSpec = spring(
-                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                        stiffness = Spring.StiffnessMedium,
-                                                    ),
-                                                    label = "genreChipScale",
-                                                )
-                                                val chipBg by animateColorAsState(
-                                                    targetValue = if (isSelected) {
-                                                        colorScheme.primary.copy(alpha = 0.18f)
-                                                    } else {
-                                                        colorScheme.surfaceContainerHigh
-                                                    },
-                                                    animationSpec = tween(180),
-                                                    label = "genreChipBg",
-                                                )
-                                                val chipBorder by animateColorAsState(
-                                                    targetValue = if (isSelected) {
-                                                        colorScheme.primary
-                                                    } else {
-                                                        colorScheme.outlineVariant
-                                                    },
-                                                    animationSpec = tween(180),
-                                                    label = "genreChipBorder",
-                                                )
+                                            genreRows.forEachIndexed { rowIdx, pair ->
                                                 Row(
-                                                    modifier = Modifier
-                                                        .heightIn(min = 48.dp)
-                                                        .graphicsLayer {
-                                                            scaleX = chipScale
-                                                            scaleY = chipScale
-                                                        }
-                                                        .semantics { selected = isSelected }
-                                                        .clip(RoundedCornerShape(16.dp))
-                                                        .background(chipBg)
-                                                        .border(
-                                                            width = if (isSelected) 1.5.dp else 1.dp,
-                                                            color = chipBorder,
-                                                            shape = RoundedCornerShape(16.dp),
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                ) {
+                                                    pair.forEachIndexed { colIdx, genre ->
+                                                        val isSelected = selectedGenreIds.contains(genre.id)
+                                                        val (c1, c2) = palettePairs[(rowIdx * 2 + colIdx) % palettePairs.size]
+                                                        val cardScale by animateFloatAsState(
+                                                            targetValue = if (isSelected) 0.96f else 1f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                                stiffness = Spring.StiffnessMedium,
+                                                            ),
+                                                            label = "genreCardScale",
                                                         )
-                                                        .clickable {
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            selectedGenreIds = if (isSelected) {
-                                                                selectedGenreIds - genre.id
-                                                            } else {
-                                                                selectedGenreIds + genre.id
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .height(78.dp)
+                                                                .graphicsLayer {
+                                                                    scaleX = cardScale
+                                                                    scaleY = cardScale
+                                                                }
+                                                                .semantics { selected = isSelected }
+                                                                .clip(RoundedCornerShape(20.dp))
+                                                                .background(
+                                                                    Brush.linearGradient(
+                                                                        colors = if (isSelected) {
+                                                                            listOf(colorScheme.primary, c1)
+                                                                        } else {
+                                                                            listOf(c1.copy(alpha = 0.65f), c2.copy(alpha = 0.85f))
+                                                                        },
+                                                                    ),
+                                                                )
+                                                                .border(
+                                                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                                                    color = if (isSelected) Color.White else Color.White.copy(alpha = 0.14f),
+                                                                    shape = RoundedCornerShape(20.dp),
+                                                                )
+                                                                .clickable {
+                                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                    selectedGenreIds = if (isSelected) {
+                                                                        selectedGenreIds - genre.id
+                                                                    } else {
+                                                                        selectedGenreIds + genre.id
+                                                                    }
+                                                                }
+                                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = genre.name,
+                                                                style = MaterialTheme.typography.titleMedium,
+                                                                color = Color.White,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.align(Alignment.BottomStart),
+                                                            )
+                                                            if (isSelected) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .align(Alignment.TopEnd)
+                                                                        .size(24.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(Color.White),
+                                                                    contentAlignment = Alignment.Center,
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Rounded.Check,
+                                                                        contentDescription = null,
+                                                                        tint = Color(0xFF061013),
+                                                                        modifier = Modifier.size(16.dp),
+                                                                    )
+                                                                }
                                                             }
                                                         }
-                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                ) {
-                                                    if (isSelected) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Check,
-                                                            contentDescription = null,
-                                                            tint = colorScheme.primary,
-                                                            modifier = Modifier.size(16.dp),
-                                                        )
                                                     }
-                                                    Text(
-                                                        text = genre.name,
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        color = if (isSelected) {
-                                                            colorScheme.primary
-                                                        } else {
-                                                            colorScheme.onSurface
-                                                        },
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    )
+                                                    if (pair.size == 1) {
+                                                        Spacer(Modifier.weight(1f))
+                                                    }
                                                 }
                                             }
                                         }
@@ -495,20 +511,32 @@ fun TasteOnboardingScreen(
                                         )
                                     } else {
                                         LazyVerticalGrid(
-                                            columns = GridCells.Fixed(3),
+                                            columns = GridCells.Fixed(2),
                                             modifier = Modifier.fillMaxSize(),
-                                            contentPadding = PaddingValues(bottom = 24.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                                            contentPadding = PaddingValues(bottom = 28.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                            verticalArrangement = Arrangement.spacedBy(20.dp),
                                         ) {
                                             items(artists.distinctBy { it.id }, key = { it.id }) { artist ->
                                                 val isSelected = selectedArtistIds.contains(artist.id)
                                                 val imageUrl = resolveImageUrl(artist.imageUrlSnake ?: artist.avatarUrlSnake)
+                                                val portraitScale by animateFloatAsState(
+                                                    targetValue = if (isSelected) 0.96f else 1f,
+                                                    animationSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                        stiffness = Spring.StiffnessMedium,
+                                                    ),
+                                                    label = "artistPortraitScale",
+                                                )
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
+                                                        .graphicsLayer {
+                                                            scaleX = portraitScale
+                                                            scaleY = portraitScale
+                                                        }
                                                         .semantics { selected = isSelected }
-                                                        .clip(RoundedCornerShape(16.dp))
+                                                        .clip(RoundedCornerShape(20.dp))
                                                         .clickable {
                                                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                             selectedArtistIds = if (isSelected) {
@@ -517,16 +545,16 @@ fun TasteOnboardingScreen(
                                                                 selectedArtistIds + artist.id
                                                             }
                                                         }
-                                                        .padding(vertical = 4.dp),
+                                                        .padding(vertical = 6.dp),
                                                     horizontalAlignment = Alignment.CenterHorizontally,
                                                 ) {
                                                     Box(contentAlignment = Alignment.Center) {
                                                         val avatarModifier = Modifier
-                                                            .size(84.dp)
+                                                            .size(124.dp)
                                                             .clip(CircleShape)
                                                             .background(colorScheme.surfaceContainerHigh)
                                                             .border(
-                                                                width = if (isSelected) 2.5.dp else 1.dp,
+                                                                width = if (isSelected) 3.dp else 1.5.dp,
                                                                 color = if (isSelected) {
                                                                     colorScheme.primary
                                                                 } else {
@@ -554,8 +582,8 @@ fun TasteOnboardingScreen(
                                                             Box(
                                                                 modifier = Modifier
                                                                     .align(Alignment.BottomEnd)
-                                                                    .offset(x = (-2).dp, y = (-2).dp)
-                                                                    .size(24.dp)
+                                                                    .offset(x = (-4).dp, y = (-4).dp)
+                                                                    .size(30.dp)
                                                                     .clip(CircleShape)
                                                                     .background(colorScheme.primary)
                                                                     .border(2.dp, colorScheme.background, CircleShape),

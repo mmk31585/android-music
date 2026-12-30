@@ -70,7 +70,15 @@ class AppContainer(context: Context) {
 
     val audioCache: SimpleCache by lazy {
         val cacheDir = File(appContext.filesDir, "muse_audio_cache")
-        SimpleCache(cacheDir, dynamicCacheEvictor, StandaloneDatabaseProvider(appContext))
+        val dbProvider = StandaloneDatabaseProvider(appContext)
+        try {
+            SimpleCache(cacheDir, dynamicCacheEvictor, dbProvider)
+        } catch (_: Throwable) {
+            // Recover cleanly if a previous app version left a corrupted cache index
+            runCatching { cacheDir.deleteRecursively() }
+            cacheDir.mkdirs()
+            SimpleCache(cacheDir, dynamicCacheEvictor, dbProvider)
+        }
     }
 
     fun applyOfflineCacheLimitMb(limitMb: Int) {

@@ -645,63 +645,82 @@ fun DetailScreen(
                                 contentPadding = PaddingValues(bottom = 176.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                // Atmospheric tonal hero
+                                // Full-bleed rectangular artist hero banner (no circle crop)
                                 item(key = "artist_hero") {
                                     Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(168.dp)
-                                                .clip(CircleShape)
-                                                .background(colorScheme.primary.copy(alpha = 0.12f)),
-                                            contentAlignment = Alignment.Center,
+                                                .fillMaxWidth()
+                                                .height(300.dp)
+                                                .padding(horizontal = 12.dp)
+                                                .clip(RoundedCornerShape(26.dp))
+                                                .background(colorScheme.surfaceContainerHigh),
                                         ) {
                                             MuseArtworkImage(
                                                 url = coverUrl,
                                                 contentDescription = title,
-                                                modifier = Modifier.size(156.dp),
-                                                shape = CircleShape,
-                                                iconSize = 54.dp,
+                                                modifier = Modifier.fillMaxSize(),
+                                                shape = RoundedCornerShape(26.dp),
+                                                iconSize = 72.dp,
                                                 fallbackIcon = Icons.Rounded.Person,
                                             )
-                                        }
-
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                text = title,
-                                                style = MaterialTheme.typography.headlineMedium.copy(
-                                                    textDirection = TextDirection.Content,
-                                                ),
-                                                color = colorScheme.onBackground,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center,
+                                            // Smooth bottom gradient scrim for crisp overlaid title
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            colors = listOf(
+                                                                Color.Transparent,
+                                                                Color.Transparent,
+                                                                colorScheme.background.copy(alpha = 0.55f),
+                                                                colorScheme.background.copy(alpha = 0.94f),
+                                                            ),
+                                                        ),
+                                                    ),
                                             )
-                                            if (artist?.isVerified == true) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Verified,
-                                                    contentDescription = "هنرمند تأییدشده",
-                                                    tint = colorScheme.primary,
-                                                    modifier = Modifier.size(22.dp),
-                                                )
+                                            Column(
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = title,
+                                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                                            textDirection = TextDirection.Content,
+                                                        ),
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (artist?.isVerified == true) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Verified,
+                                                            contentDescription = "هنرمند تأییدشده",
+                                                            tint = colorScheme.primary,
+                                                            modifier = Modifier.size(22.dp),
+                                                        )
+                                                    }
+                                                }
+                                                if (displaySubtitle.isNotBlank()) {
+                                                    Text(
+                                                        text = displaySubtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = Color.White.copy(alpha = 0.80f),
+                                                    )
+                                                }
                                             }
-                                        }
-
-                                        if (displaySubtitle.isNotBlank()) {
-                                            Text(
-                                                text = displaySubtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colorScheme.onSurfaceVariant,
-                                            )
                                         }
 
                                         val bio = artist?.bio?.trim()?.takeIf { it.isNotEmpty() }

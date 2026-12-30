@@ -217,10 +217,10 @@ fun MuseAvatarImage(
             val request = remember(cleanUrl, cacheKey, retryCount, context) {
                 ImageRequest.Builder(context)
                     .data(cleanUrl)
-                    .memoryCacheKey(cacheKey)
+                    .memoryCacheKey(if (retryCount > 0) "${cacheKey}_r$retryCount" else cacheKey)
                     .diskCacheKey(cacheKey)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .memoryCachePolicy(if (retryCount > 0) CachePolicy.DISABLED else CachePolicy.ENABLED)
+                    .diskCachePolicy(if (retryCount > 0) CachePolicy.DISABLED else CachePolicy.ENABLED)
                     .crossfade(200)
                     .build()
             }
