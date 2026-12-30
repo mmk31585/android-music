@@ -833,13 +833,22 @@ class DeviceSyncManager(
             }
         }
         stateBroadcastJob = scope.launch {
+            var lastTrackId: String? = null
+            var lastPlaying = false
+            var lastSentPosMs = -10_000L
             playbackController.state
-                .map { Triple(it.currentTrack?.id, it.isPlaying, it.positionMs / 2000L) }
-                .distinctUntilChanged()
-                .collect {
+                .collect { st ->
                     rebuildDevicesList()
-                    if (active && playbackController.state.value.currentTrack != null) {
-                        broadcastPlaybackState(playbackController.state.value)
+                    val trackId = st.currentTrack?.id
+                    if (!active || trackId == null) return@collect
+                    val trackChanged = trackId != lastTrackId
+                    val playChanged = st.isPlaying != lastPlaying
+                    val jumpedOrTick = kotlin.math.abs(st.positionMs - lastSentPosMs) >= 1_500L
+                    if (trackChanged || playChanged || jumpedOrTick) {
+                        lastTrackId = trackId
+                        lastPlaying = st.isPlaying
+                        lastSentPosMs = st.positionMs
+                        broadcastPlaybackState(st)
                     }
                 }
         }
