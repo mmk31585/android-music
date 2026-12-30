@@ -133,13 +133,24 @@ fun TasteOnboardingScreen(
         loadError = false
         try {
             coroutineScope {
-                val genresDeferred = async { runCatching { onboardingApi.getGenres(limit = 40, offset = 0) } }
+                val genresDeferred = async {
+                    runCatching { onboardingApi.getGenres(limit = 40, offset = 0, onboarding = true) }
+                        .recoverCatching { onboardingApi.getGenres(limit = 40, offset = 0) }
+                }
                 val artistsDeferred = async { runCatching { onboardingApi.getArtists(limit = 40, offset = 0) } }
-                val loadedGenres = genresDeferred.await().getOrDefault(emptyList())
+                val rawGenres = genresDeferred.await().getOrDefault(emptyList())
+                val cleanGenres = rawGenres
+                    .filterNot { it.isJunkGenre() }
+                    .let { list ->
+                        val flagged = list.filter { it.isOnboarding }
+                        if (flagged.size >= 6) flagged else list
+                    }
+                    .distinctBy { it.displayNameFa().lowercase() }
+                    .take(12)
                 val loadedArtists = artistsDeferred.await().getOrDefault(emptyList())
-                genres = loadedGenres
+                genres = cleanGenres
                 artists = loadedArtists
-                loadError = loadedGenres.isEmpty() && loadedArtists.isEmpty()
+                loadError = cleanGenres.isEmpty() && loadedArtists.isEmpty()
             }
         } finally {
             isLoading = false
@@ -445,15 +456,29 @@ fun TasteOnboardingScreen(
                                                                 }
                                                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                                                         ) {
-                                                            Text(
-                                                                text = genre.name,
-                                                                style = MaterialTheme.typography.titleMedium,
-                                                                color = Color.White,
-                                                                fontWeight = FontWeight.ExtraBold,
-                                                                maxLines = 2,
-                                                                overflow = TextOverflow.Ellipsis,
+                                                            Column(
                                                                 modifier = Modifier.align(Alignment.BottomStart),
-                                                            )
+                                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                            ) {
+                                                                val faLabel = genre.displayNameFa()
+                                                                Text(
+                                                                    text = faLabel,
+                                                                    style = MaterialTheme.typography.titleMedium,
+                                                                    color = Color.White,
+                                                                    fontWeight = FontWeight.ExtraBold,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                )
+                                                                if (genre.name.isNotBlank() && !genre.name.equals(faLabel, ignoreCase = true)) {
+                                                                    Text(
+                                                                        text = genre.name,
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = Color.White.copy(alpha = 0.78f),
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
+                                                            }
                                                             if (isSelected) {
                                                                 Box(
                                                                     modifier = Modifier
