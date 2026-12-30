@@ -233,6 +233,8 @@ private fun MuseAppRoot(
     var showTour by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
+    var updateDownloadedBytes by remember { mutableStateOf(0L) }
+    var updateTotalBytes by remember { mutableStateOf(-1L) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var downloadedApkFile by remember { mutableStateOf<java.io.File?>(null) }
 
@@ -412,6 +414,12 @@ private fun MuseAppRoot(
                 } else {
                     Box(modifier = Modifier.fillMaxSize().background(CanvasObsidian)) {
                         availableUpdate?.let { update ->
+                            LaunchedEffect(update.versionTag) {
+                                updateError = null
+                                updateDownloadedBytes = 0L
+                                updateTotalBytes = update.expectedSizeBytes
+                                downloadedApkFile = AppUpdater.findReadyCachedApk(context, update)
+                            }
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { if (updateProgress == null) availableUpdate = null },
                                 containerColor = Surface2,
@@ -431,21 +439,43 @@ private fun MuseAppRoot(
                                             color = TextSecondary,
                                         )
                                         updateProgress?.let { progress ->
+                                            val knownTotal = updateTotalBytes
                                             val pct = (progress * 100).toInt().coerceIn(0, 100)
-                                            LinearProgressIndicator(
-                                                progress = { progress },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(6.dp)
-                                                    .clip(RoundedCornerShape(50)),
-                                                color = Turquoise,
-                                                trackColor = Surface1,
-                                            )
+                                            if (knownTotal > 0L) {
+                                                LinearProgressIndicator(
+                                                    progress = { progress },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(6.dp)
+                                                        .clip(RoundedCornerShape(50)),
+                                                    color = Turquoise,
+                                                    trackColor = Surface1,
+                                                )
+                                            } else {
+                                                LinearProgressIndicator(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(6.dp)
+                                                        .clip(RoundedCornerShape(50)),
+                                                    color = Turquoise,
+                                                    trackColor = Surface1,
+                                                )
+                                            }
+                                            val sizeText = if (knownTotal > 0L) {
+                                                val dlMb = String.format(java.util.Locale.US, "%.1f", updateDownloadedBytes / (1024.0 * 1024.0))
+                                                val totMb = String.format(java.util.Locale.US, "%.1f", knownTotal / (1024.0 * 1024.0))
+                                                " ($pct٪ • $dlMb / $totMb MB)"
+                                            } else if (updateDownloadedBytes > 0L) {
+                                                val dlMb = String.format(java.util.Locale.US, "%.1f", updateDownloadedBytes / (1024.0 * 1024.0))
+                                                " ($dlMb MB)"
+                                            } else {
+                                                ""
+                                            }
                                             Text(
-                                                text = if (pct < 100) {
-                                                    "در حال دریافت فایل به‌روزرسانی ($pct٪) — لطفاً صبر کنید..."
-                                                } else {
+                                                text = if (knownTotal > 0L && pct >= 100) {
                                                     "دانلود کامل شد! در حال آماده‌سازی نصب..."
+                                                } else {
+                                                    "در حال دریافت فایل به‌روزرسانی$sizeText..."
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = Turquoise,
@@ -485,11 +515,19 @@ private fun MuseAppRoot(
                                                 return@TextButton
                                             }
                                             updateProgress = 0f
+                                            updateDownloadedBytes = 0L
+                                            updateTotalBytes = update.expectedSizeBytes
                                             appScope.launch {
                                                 runCatching {
-                                                    val apk = AppUpdater.downloadApk(context, update) { p ->
-                                                        updateProgress = p
-                                                    }
+                                                    val apk = AppUpdater.downloadApk(
+                                                        context = context,
+                                                        update = update,
+                                                        onProgress = { p -> updateProgress = p },
+                                                        onBytesProgress = { dl, tot ->
+                                                            updateDownloadedBytes = dl
+                                                            updateTotalBytes = tot
+                                                        },
+                                                    )
                                                     downloadedApkFile = apk
                                                     val launched = AppUpdater.installApk(context, apk)
                                                     updateProgress = null
