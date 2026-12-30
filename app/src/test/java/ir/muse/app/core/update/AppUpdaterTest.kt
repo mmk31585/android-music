@@ -26,4 +26,12 @@ class AppUpdaterTest {
         assertFalse(AppUpdater.isMatchingContentRange("bytes 0-2047/4096", 1024L))
         assertFalse(AppUpdater.isMatchingContentRange(null, 1024L))
     }
+
+    @Test
+    fun `validates compatible APK signing certificates`() {
+        assertTrue(AppUpdater.hasCompatibleSigner(setOf("abc"), setOf("abc")))
+        assertTrue(AppUpdater.hasCompatibleSigner(setOf("abc", "def"), setOf("def")))
+        assertFalse(AppUpdater.hasCompatibleSigner(setOf("abc"), setOf("xyz")))
+        assertTrue(AppUpdater.hasCompatibleSigner(emptySet(), setOf("xyz")))
+    }
 }

@@ -2,6 +2,8 @@ package ir.muse.app.core.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -23,6 +25,7 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
@@ -307,8 +310,63 @@ object AppUpdater {
         throw lastError ?: IllegalStateException("دانلود نسخه جدید ناموفق بود.")
     }
 
+    private fun getSigningFlags(): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+    }
+
+    private fun getPackageArchiveInfoCompat(context: Context, path: String, flags: Int): PackageInfo? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageArchiveInfo(path, flags)
+        }
+    }
+
+    private fun getInstalledPackageInfoCompat(context: Context, flags: Int): PackageInfo {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, flags)
+        }
+    }
+
+    private fun signingCertSha256s(info: PackageInfo): Set<String> {
+        val rawCerts = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+
+        val digest = MessageDigest.getInstance("SHA-256")
+        return rawCerts.mapNotNull { sig ->
+            runCatching {
+                digest.reset()
+                digest.digest(sig.toByteArray()).joinToString("") { b -> "%02x".format(b) }
+            }.getOrNull()
+        }.toSet()
+    }
+
+    internal fun hasCompatibleSigner(installedSigners: Set<String>, downloadedSigners: Set<String>): Boolean {
+        if (installedSigners.isEmpty() || downloadedSigners.isEmpty()) return true
+        return installedSigners.intersect(downloadedSigners).isNotEmpty()
+    }
+
     private fun validateDownloadedApk(context: Context, apkFile: File, update: AppUpdateInfo) {
-        val apkInfo = context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        val flags = getSigningFlags()
+        val apkInfo = getPackageArchiveInfoCompat(context, apkFile.absolutePath, flags)
             ?: throw InvalidUpdateApkException("فایل دانلودشده یک بسته نصب معتبر اندروید نیست.")
         val expectedVersion = update.versionTag.removePrefix("v").removePrefix("V")
         if (apkInfo.packageName != context.packageName) {
@@ -318,7 +376,7 @@ object AppUpdater {
             throw InvalidUpdateApkException("نسخه فایل دانلودشده با نسخه انتشار ${update.versionTag} مطابقت ندارد.")
         }
 
-        val installedInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+        val installedInfo = getInstalledPackageInfoCompat(context, flags)
         val installedVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             installedInfo.longVersionCode
         } else {
@@ -333,6 +391,42 @@ object AppUpdater {
         }
         if (downloadedVersionCode <= installedVersionCode) {
             throw InvalidUpdateApkException("فایل نسخه ${update.versionTag} قدیمی‌تر از نسخه نصب‌شده است.")
+        }
+
+        val installedSigners = signingCertSha256s(installedInfo)
+        val downloadedSigners = signingCertSha256s(apkInfo)
+        if (!hasCompatibleSigner(installedSigners, downloadedSigners)) {
+            throw InvalidUpdateApkException("امضای دیجیتال نسخه جدید با نسخه نصب‌شده هم‌خوانی ندارد. لطفاً ابتدا نسخه فعلی را حذف و نسخه جدید را نصب کنید.")
+        }
+    }
+
+    /**
+     * Deletes any cached update APKs/partial downloads older than the current version
+     * to free device storage.
+     */
+    suspend fun cleanupOldApks(context: Context) = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, "updates")
+            if (!dir.exists()) return@runCatching
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && (file.name.endsWith(".apk") || file.name.endsWith(".part"))) {
+                    val info = if (file.name.endsWith(".apk")) {
+                        getPackageArchiveInfoCompat(context, file.absolutePath, 0)
+                    } else null
+                    val currentCode = runCatching {
+                        val inst = getInstalledPackageInfoCompat(context, 0)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) inst.longVersionCode
+                        else @Suppress("DEPRECATION") inst.versionCode.toLong()
+                    }.getOrDefault(0L)
+                    val fileCode = if (info != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+                        else @Suppress("DEPRECATION") info.versionCode.toLong()
+                    } else -1L
+                    if (info != null && fileCode <= currentCode) {
+                        file.delete()
+                    }
+                }
+            }
         }
     }
 

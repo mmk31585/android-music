@@ -237,8 +237,10 @@ private fun MuseAppRoot(
     var updateTotalBytes by remember { mutableStateOf(-1L) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var downloadedApkFile by remember { mutableStateOf<java.io.File?>(null) }
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
+        AppUpdater.cleanupOldApks(context)
         if (!BuildConfig.DEBUG) {
             availableUpdate = AppUpdater.checkForUpdate()
         }
@@ -275,7 +277,6 @@ private fun MuseAppRoot(
     val appScope = rememberCoroutineScope()
     val popDetail: () -> Unit = { if (detailStack.isNotEmpty()) detailStack = detailStack.dropLast(1) }
 
-    val context = LocalContext.current
     DisposableEffect(context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val callback = object : ConnectivityManager.NetworkCallback() {
