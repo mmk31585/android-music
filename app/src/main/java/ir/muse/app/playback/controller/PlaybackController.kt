@@ -38,6 +38,7 @@ import android.util.Log
 class PlaybackController(
     private val context: Context,
     private val musicRepository: MusicRepository,
+    private val onPreloadTrack: (suspend (trackId: String, streamUrl: String) -> Unit)? = null,
 ) {
     private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
         Log.e("MusePlayback", "Unhandled playback error", throwable)
@@ -819,15 +820,15 @@ class PlaybackController(
                         if (s.positionMs == pos && s.durationMs == nextDur) s
                         else s.copy(positionMs = pos, durationMs = nextDur)
                     }
-                    // Prefetch & resolve the next track early when current track is nearly done
-                    // (<= 25s remaining or >= 70% played) for gapless transitions on slow networks.
+                    // Prefetch metadata + pre-buffer the opening 2 MB of the next track early
+                    // (<= 35s remaining or >= 55% played) for instant transitions on slow networks.
                     val totalDur = dur ?: _state.value.durationMs
                     val currentId = _state.value.currentTrack?.id
                     if (
                         currentId != null &&
                         totalDur > 0L &&
                         prefetchedForTrackId != currentId &&
-                        (totalDur - pos <= 25_000L || pos.toFloat() / totalDur.toFloat() >= 0.70f)
+                        (totalDur - pos <= 35_000L || pos.toFloat() / totalDur.toFloat() >= 0.55f)
                     ) {
                         prefetchedForTrackId = currentId
                         prefetchNextTrack()
@@ -886,6 +887,10 @@ class PlaybackController(
                 } else {
                     s
                 }
+            }
+            val nextUrl = resolved.streamUrl
+            if (!nextUrl.isNullOrBlank()) {
+                onPreloadTrack?.invoke(resolved.id, nextUrl)
             }
         }
     }

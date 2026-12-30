@@ -3,11 +3,15 @@ package ir.muse.app
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
 import ir.muse.app.core.datastore.UserPreferencesStore
 import ir.muse.app.core.network.AuthInterceptor
@@ -23,9 +27,13 @@ import ir.muse.app.data.music.OfflinePlaylistStore
 import ir.muse.app.data.music.OfflineTrackStore
 import ir.muse.app.data.onboarding.OnboardingApi
 import ir.muse.app.feature.party.PartyApi
+import ir.muse.app.playback.cache.DynamicCacheEvictor
 import ir.muse.app.playback.controller.PlaybackController
 import ir.muse.app.playback.sync.DeviceRealtimeApi
 import ir.muse.app.playback.sync.DeviceSyncManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Cache
 import okhttp3.CacheControl
@@ -53,12 +61,57 @@ class AppContainer(context: Context) {
     val tokenStorage = SecureTokenStorage(appContext)
     val userPreferences = UserPreferencesStore(appContext)
 
-    // 250 MB persistent LRU audio cache stored in filesDir so Android keeps offline tracks
-    // across app updates without letting app storage grow too large.
+    // Dynamic persistent LRU audio cache (default 1 GB, user-configurable up to Unlimited).
+    // Stored in filesDir so Android keeps offline tracks across app updates.
+    val dynamicCacheEvictor = DynamicCacheEvictor(
+        initialMaxBytes = UserPreferencesStore.DEFAULT_OFFLINE_CACHE_LIMIT_MB.toLong() * 1024L * 1024L,
+    )
+
     val audioCache: SimpleCache by lazy {
         val cacheDir = File(appContext.filesDir, "muse_audio_cache")
-        val evictor = LeastRecentlyUsedCacheEvictor(250L * 1024L * 1024L)
-        SimpleCache(cacheDir, evictor, StandaloneDatabaseProvider(appContext))
+        SimpleCache(cacheDir, dynamicCacheEvictor, StandaloneDatabaseProvider(appContext))
+    }
+
+    fun applyOfflineCacheLimitMb(limitMb: Int) {
+        val bytes = if (limitMb <= 0) 0L else limitMb.toLong() * 1024L * 1024L
+        dynamicCacheEvictor.setMaxBytes(bytes, audioCache)
+    }
+
+    /**
+     * Pre-caches the opening 2 MB of the upcoming track into [audioCache] so
+     * next-track transitions start immediately even on slow or unstable networks.
+     */
+    suspend fun preloadNextTrackAudio(trackId: String, streamUrl: String) = withContext(Dispatchers.IO) {
+        if (trackId.isBlank() || streamUrl.isBlank()) return@withContext
+        val preloadBytes = 2L * 1024L * 1024L // ~2 MB (~60-90s of instant start)
+        val alreadyCached = runCatching {
+            audioCache.getCachedBytes(trackId, 0L, preloadBytes)
+        }.getOrDefault(0L)
+        if (alreadyCached >= 512L * 1024L) return@withContext
+
+        val upstreamFactory = OkHttpDataSource.Factory(streamingOkHttpClient)
+        val cacheDataSource = CacheDataSource.Factory()
+            .setCache(audioCache)
+            .setUpstreamDataSourceFactory(upstreamFactory)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            .createDataSource()
+
+        val dataSpec = DataSpec.Builder()
+            .setUri(Uri.parse(streamUrl))
+            .setKey(trackId)
+            .setPosition(0L)
+            .setLength(preloadBytes)
+            .build()
+
+        val writer = CacheWriter(cacheDataSource, dataSpec, ByteArray(32 * 1024), null)
+        try {
+            writer.cache()
+        } catch (e: CancellationException) {
+            writer.cancel()
+            throw e
+        } catch (_: Throwable) {
+            // Non-fatal: ExoPlayer will stream normally if preload is interrupted.
+        }
     }
 
     fun clearAudioCache() {
@@ -212,6 +265,7 @@ class AppContainer(context: Context) {
     val playbackController = PlaybackController(
         context = appContext,
         musicRepository = musicRepository,
+        onPreloadTrack = { trackId, streamUrl -> preloadNextTrackAudio(trackId, streamUrl) },
     )
 
     val deviceSyncManager = DeviceSyncManager(

@@ -230,6 +230,12 @@ private fun MuseAppRoot(
     val isRtl by container.userPreferences.isRtl.collectAsState(initial = true)
     val accentName by container.userPreferences.accentColor.collectAsState(initial = "turquoise")
     val hasSeenTour by container.userPreferences.hasSeenTour.collectAsState(initial = true)
+    val offlineCacheLimitMb by container.userPreferences.offlineCacheLimitMb.collectAsState(
+        initial = ir.muse.app.core.datastore.UserPreferencesStore.DEFAULT_OFFLINE_CACHE_LIMIT_MB,
+    )
+    LaunchedEffect(offlineCacheLimitMb) {
+        container.applyOfflineCacheLimitMb(offlineCacheLimitMb)
+    }
     var showTour by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
@@ -706,6 +712,19 @@ private fun MuseAppRoot(
                                             onOpenAlbum = { pushDetail(DetailTarget.Album(it)) },
                                             onOpenTrack = { pushDetail(DetailTarget.Track(it.id, it)) },
                                             isOnline = isOnline,
+                                            offlineCacheLimitMb = offlineCacheLimitMb,
+                                            onChangeOfflineCacheLimitMb = { newLimitMb ->
+                                                appScope.launch {
+                                                    container.userPreferences.setOfflineCacheLimitMb(newLimitMb)
+                                                    container.applyOfflineCacheLimitMb(newLimitMb)
+                                                }
+                                            },
+                                            onClearAllOffline = {
+                                                appScope.launch {
+                                                    container.clearAudioCache()
+                                                    container.musicRepository.refreshOfflineTracks()
+                                                }
+                                            },
                                         )
                                     }
                                 }

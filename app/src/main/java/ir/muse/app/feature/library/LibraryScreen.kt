@@ -112,6 +112,9 @@ fun LibraryScreen(
     onOpenAlbum: ((String) -> Unit)? = null,
     onOpenTrack: ((Track) -> Unit)? = null,
     isOnline: Boolean = true,
+    offlineCacheLimitMb: Int = ir.muse.app.core.datastore.UserPreferencesStore.DEFAULT_OFFLINE_CACHE_LIMIT_MB,
+    onChangeOfflineCacheLimitMb: ((Int) -> Unit)? = null,
+    onClearAllOffline: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -452,6 +455,9 @@ fun LibraryScreen(
                                                     }
                                                 },
                                                 onMoreClick = { t -> actionTrack = t },
+                                                cacheLimitMb = offlineCacheLimitMb,
+                                                onChangeCacheLimitMb = onChangeOfflineCacheLimitMb,
+                                                onClearAll = onClearAllOffline,
                                             )
                                         }
                                     }
