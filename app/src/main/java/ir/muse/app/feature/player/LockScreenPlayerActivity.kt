@@ -726,9 +726,8 @@ private fun LockScreenPlayerScreen(
                             },
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "پخش تصادفی",
+                            ShuffleModeIcon(
+                                mode = state.shuffleMode,
                                 tint = if (state.shuffleMode != ShuffleMode.OFF) accent else Color.White.copy(alpha = 0.72f),
                                 modifier = Modifier.size(24.dp),
                             )

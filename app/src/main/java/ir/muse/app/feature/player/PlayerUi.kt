@@ -9,6 +9,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -1946,42 +1948,15 @@ fun FullscreenPlayerScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val shuffleBadge = when (state.shuffleMode) {
-                        ShuffleMode.QUEUE -> "ص"
-                        ShuffleMode.CATALOG -> "ک"
-                        ShuffleMode.SIMILAR -> "م"
-                        ShuffleMode.OFF -> null
-                    }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(contentAlignment = Alignment.Center) {
-                            IconButton(
-                                onClick = { showShuffleDialog = true },
-                                modifier = Modifier.size(48.dp),
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Shuffle,
-                                    contentDescription = "انتخاب حالت پخش تصادفی",
-                                    tint = if (state.shuffleMode != ShuffleMode.OFF) accent else colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (shuffleBadge != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 4.dp, end = 4.dp)
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(accent),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = shuffleBadge,
-                                        color = onAccent,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                }
-                            }
+                        IconButton(
+                            onClick = { showShuffleDialog = true },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            ShuffleModeIcon(
+                                mode = state.shuffleMode,
+                                tint = if (state.shuffleMode != ShuffleMode.OFF) accent else colorScheme.onSurfaceVariant,
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -2832,5 +2807,34 @@ private fun ConnectedDevicesSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun ShuffleModeIcon(
+    mode: ShuffleMode,
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedContent(
+        targetState = mode,
+        transitionSpec = {
+            (fadeIn(tween(180)) + scaleIn(initialScale = 0.6f, animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow))) togetherWith
+                (fadeOut(tween(120)) + scaleOut(targetScale = 0.6f, animationSpec = tween(120)))
+        },
+        label = "shuffle_mode_icon",
+    ) { activeMode ->
+        val (icon, description) = when (activeMode) {
+            ShuffleMode.CATALOG -> Icons.Rounded.Public to "آهنگ‌های تصادفی"
+            ShuffleMode.SIMILAR -> Icons.Rounded.AutoAwesome to "آهنگ‌های مشابه"
+            ShuffleMode.QUEUE -> Icons.Rounded.Shuffle to "تصادفی در صف"
+            ShuffleMode.OFF -> Icons.Rounded.Shuffle to "پخش تصادفی خاموش"
+        }
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = tint,
+            modifier = modifier,
+        )
     }
 }
