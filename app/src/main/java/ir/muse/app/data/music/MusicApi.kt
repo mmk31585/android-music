@@ -98,6 +98,17 @@ data class TrackDto(
 }
 
 @Serializable
+data class ArtistOverviewDto(
+    val artist: ArtistDto? = null,
+    @SerialName("top_tracks") val topTracks: List<TrackDto> = emptyList(),
+    val albums: List<AlbumDto> = emptyList(),
+    val singles: List<AlbumDto> = emptyList(),
+    @SerialName("appears_on") val appearsOn: List<TrackDto> = emptyList(),
+    @SerialName("related_artists") val relatedArtists: List<ArtistDto> = emptyList(),
+    @SerialName("follower_count") val followerCount: Long = 0L,
+)
+
+@Serializable
 data class ArtistDto(
     val id: String = "",
     @SerialName("artist_id") val artistIdSnake: String? = null,
@@ -435,6 +446,9 @@ interface MusicApi {
 
     @GET("catalog/albums/{albumID}/tracks")
     suspend fun getAlbumTracks(@Path("albumID") albumId: String): List<TrackDto>
+
+    @GET("catalog/artists/{artistID}/overview")
+    suspend fun getArtistOverview(@Path("artistID") artistId: String): ArtistOverviewDto
 
     @GET("catalog/artists/{artistID}")
     suspend fun getArtist(@Path("artistID") artistId: String): ArtistDto

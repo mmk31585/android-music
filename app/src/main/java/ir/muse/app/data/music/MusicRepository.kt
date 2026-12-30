@@ -857,6 +857,41 @@ class MusicRepository(
     suspend fun getArtistDetailFull(artistId: String): Result<ArtistDetailData> = runCatching {
         val cleanId = artistId.trim()
         require(cleanId.isNotBlank()) { "شناسه هنرمند نامعتبر است." }
+
+        // Fast path: single aggregated & Redis-cached overview request (replaces 5 round-trips).
+        val overview = runCatching { api.getArtistOverview(cleanId) }.getOrNull()
+        val overviewArtist = overview?.artist?.toDomain()
+        if (overview != null && overviewArtist != null) {
+            val resolvedArtist = if (overview.followerCount > 0L && overviewArtist.followersCount == 0) {
+                overviewArtist.copy(followersCount = overview.followerCount.toInt())
+            } else {
+                overviewArtist
+            }
+            val topTracks = overview.topTracks
+                .mapNotNull { it.toDomainOrNull() }
+                .distinctBy { it.id }
+                .map { track ->
+                    track.copy(
+                        artistId = track.artistId.ifBlank { resolvedArtist.id },
+                        artistName = track.artistName.ifBlank { resolvedArtist.name },
+                    )
+                }
+            val releases = (overview.albums.map { it.toDomain() } + overview.singles.map { it.toDomain() })
+                .filter { it.id.isNotBlank() }
+                .distinctBy { it.id }
+            val related = overview.relatedArtists
+                .map { it.toDomain() }
+                .filter { it.id.isNotBlank() && it.id != cleanId }
+                .distinctBy { it.id }
+            return@runCatching ArtistDetailData(
+                artist = resolvedArtist,
+                topTracks = topTracks,
+                albums = releases,
+                similarArtists = related,
+            )
+        }
+
+        // Legacy fallback for older backends without full overview payload.
         coroutineScope {
             val artistDef = async { api.getArtist(cleanId).toDomain() }
             val topTracksDef = async {
