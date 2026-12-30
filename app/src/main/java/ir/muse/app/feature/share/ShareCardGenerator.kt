@@ -381,11 +381,12 @@ object ShareCardGenerator {
         val innerPad = if (hasQuote) metrics.innerPad else if (compactPadding) 46f else 64f
 
         val quoteWidth = (w - cardMarginX * 2 - innerPad * 2).toInt()
+        val quoteLen = lyricQuote?.length ?: 0
         val quoteFontSize = when {
             !hasQuote -> 50f
-            quoteLines.size == 1 && lyricQuote!!.length <= 42 -> 56f
-            lyricQuote!!.length > 130 || quoteLines.size >= 5 -> 38f
-            lyricQuote.length > 90 || quoteLines.size >= 4 -> 42f
+            quoteLines.size == 1 && quoteLen <= 42 -> 56f
+            quoteLen > 130 || quoteLines.size >= 5 -> 38f
+            quoteLen > 90 || quoteLines.size >= 4 -> 42f
             else -> 48f
         }
         val quotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {

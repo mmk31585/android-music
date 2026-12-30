@@ -501,7 +501,7 @@ fun TasteOnboardingScreen(
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             verticalArrangement = Arrangement.spacedBy(16.dp),
                                         ) {
-                                            items(artists, key = { it.id }) { artist ->
+                                            items(artists.distinctBy { it.id }, key = { it.id }) { artist ->
                                                 val isSelected = selectedArtistIds.contains(artist.id)
                                                 val imageUrl = resolveImageUrl(artist.imageUrlSnake ?: artist.avatarUrlSnake)
                                                 Column(

@@ -837,7 +837,7 @@ fun DetailScreen(
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            items(artistAlbums, key = { "art_alb_${it.id}" }) { album ->
+                                            items(artistAlbums.distinctBy { it.id }, key = { "art_alb_${it.id}" }) { album ->
                                                 Column(
                                                     modifier = Modifier
                                                         .width(136.dp)
@@ -900,7 +900,7 @@ fun DetailScreen(
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                                         ) {
-                                            items(similarArtists, key = { "sim_ar_${it.id}" }) { sim ->
+                                            items(similarArtists.distinctBy { it.id }, key = { "sim_ar_${it.id}" }) { sim ->
                                                 Column(
                                                     modifier = Modifier
                                                         .width(92.dp)
@@ -1080,7 +1080,7 @@ fun DetailScreen(
                                                 modifier = Modifier.padding(top = 12.dp),
                                             )
                                         }
-                                        items(tracks, key = { "tsim_${it.id}" }) { sim ->
+                                        items(tracks.distinctBy { it.id }, key = { "tsim_${it.id}" }) { sim ->
                                             MuseTrackRow(
                                                 track = sim,
                                                 isActive = sim.id == currentTrackId,

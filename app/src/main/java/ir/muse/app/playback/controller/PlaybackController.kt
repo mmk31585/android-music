@@ -16,6 +16,7 @@ import ir.muse.app.domain.model.RepeatMode
 import ir.muse.app.domain.model.ShuffleMode
 import ir.muse.app.domain.model.Track
 import ir.muse.app.playback.service.MusePlaybackService
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,7 +39,11 @@ class PlaybackController(
     private val context: Context,
     private val musicRepository: MusicRepository,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e("MusePlayback", "Unhandled playback error", throwable)
+        _state.update { it.copy(isBuffering = false) }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + exceptionHandler)
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var positionJob: Job? = null
@@ -83,7 +88,7 @@ class PlaybackController(
             try {
                 animateVolume(mc, from = 0.05f, to = 1f, durationMs = durationMs)
             } finally {
-                mc.volume = 1f
+                runCatching { mc.volume = 1f }
             }
         }
     }
@@ -459,7 +464,7 @@ class PlaybackController(
             if (mc.isPlaying) {
                 animateVolume(mc, from = 1f, to = 0.05f, durationMs = 180L, steps = 6)
                 if (queueGen != gen) {
-                    mc.volume = 1f
+                    runCatching { mc.volume = 1f }
                     return@launch
                 }
             }
@@ -570,7 +575,7 @@ class PlaybackController(
                     animateVolume(mc, from = mc.volume.coerceIn(0f, 1f), to = 0.05f, durationMs = 160L, steps = 6)
                     mc.pause()
                 } finally {
-                    mc.volume = 1f
+                    runCatching { mc.volume = 1f }
                 }
             }
         } else {
@@ -607,7 +612,7 @@ class PlaybackController(
                     mc.seekToNextMediaItem()
                     animateVolume(mc, from = 0.05f, to = 1f, durationMs = 260L, steps = 8)
                 } finally {
-                    mc.volume = 1f
+                    runCatching { mc.volume = 1f }
                 }
             }
         } else if (mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG) {

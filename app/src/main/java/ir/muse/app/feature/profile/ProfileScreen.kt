@@ -337,9 +337,9 @@ fun ProfileScreen(
                 Text(if (saving) "در حال ذخیره..." else "ذخیره تغییرات")
             }
 
-            if (!statusMessage.isNullOrBlank()) {
+            statusMessage?.takeIf { it.isNotBlank() }?.let { msg ->
                 Text(
-                    text = statusMessage!!,
+                    text = msg,
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.primary,
                 )

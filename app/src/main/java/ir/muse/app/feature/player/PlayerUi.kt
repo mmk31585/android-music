@@ -1520,9 +1520,9 @@ fun FullscreenPlayerScreen(
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (hasLine) {
-                    val lines = currentLyrics!!.lines
-                    val safeIndex = liveIndex.coerceIn(0, lines.lastIndex)
+                val lyricLines = currentLyrics?.lines
+                if (hasLine && !lyricLines.isNullOrEmpty()) {
+                    val safeIndex = liveIndex.coerceIn(0, lyricLines.lastIndex)
                     // Pure vertical line move — no fade/rewrite effect, zero cover shift
                     AnimatedContent(
                         targetState = safeIndex,
@@ -1532,7 +1532,7 @@ fun FullscreenPlayerScreen(
                         },
                         label = "liveLyricMove",
                     ) { idx ->
-                        val lineText = lines.getOrNull(idx)?.text.orEmpty()
+                        val lineText = lyricLines.getOrNull(idx)?.text.orEmpty()
                         Text(
                             text = lineText,
                             style = MaterialTheme.typography.titleMedium.copy(
@@ -1590,8 +1590,8 @@ fun FullscreenPlayerScreen(
                         }
                         else -> {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (!playlistMessage.isNullOrBlank()) {
-                                    Text(playlistMessage!!, style = MaterialTheme.typography.labelSmall, color = accent)
+                                playlistMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+                                    Text(msg, style = MaterialTheme.typography.labelSmall, color = accent)
                                 }
                                 playlists.forEach { pl ->
                                     Row(
@@ -2245,8 +2245,7 @@ private fun ConnectedDevicesSheet(
         deviceSyncManager.refreshDevices(showLoading = devices.isEmpty())
     }
 
-    if (deviceToRename != null) {
-        val target = deviceToRename!!
+    deviceToRename?.let { target ->
         AlertDialog(
             onDismissRequest = { deviceToRename = null },
             containerColor = colorScheme.surfaceContainerHigh,
@@ -2295,8 +2294,7 @@ private fun ConnectedDevicesSheet(
         )
     }
 
-    if (deviceToRevoke != null) {
-        val target = deviceToRevoke!!
+    deviceToRevoke?.let { target ->
         AlertDialog(
             onDismissRequest = { deviceToRevoke = null },
             containerColor = colorScheme.surfaceContainerHigh,

@@ -323,8 +323,8 @@ fun AuthScreen(
                                     colors = museTextFieldColors(),
                                 )
                             }
-                            if (error != null) {
-                                Text(error!!, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
+                            error?.let { err ->
+                                Text(err, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
                             }
                             Spacer(Modifier.height(4.dp))
                             Button(
@@ -432,8 +432,8 @@ fun AuthScreen(
                                 )
                             }
 
-                            if (error != null) {
-                                Text(error!!, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
+                            error?.let { err ->
+                                Text(err, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
                             }
                             Button(
                                 onClick = { submitOtp() },
@@ -505,8 +505,8 @@ fun AuthScreen(
                                     colors = museTextFieldColors(),
                                 )
                             }
-                            if (error != null) {
-                                Text(error!!, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
+                            error?.let { err ->
+                                Text(err, color = DangerCoral, style = MaterialTheme.typography.bodySmall)
                             }
                             Button(
                                 onClick = {

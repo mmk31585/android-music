@@ -221,7 +221,7 @@ fun AdminPartyScreen(
                         contentPadding = PaddingValues(bottom = 120.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(parties, key = { it.id }) { party ->
+                        items(parties.distinctBy { it.id }, key = { it.id }) { party ->
                             val cover = party.currentTrackCover ?: party.coverUrl
                             Row(
                                 modifier = Modifier
@@ -380,7 +380,7 @@ fun AdminPartyScreen(
                     contentPadding = PaddingValues(bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(candidates, key = { it.id }) { item ->
+                    items(candidates.distinctBy { it.id }, key = { it.id }) { item ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

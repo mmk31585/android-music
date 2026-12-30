@@ -361,8 +361,8 @@ fun MuseAddToPlaylistDialog(
                 }
                 else -> {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (!message.isNullOrBlank()) {
-                            Text(message!!, style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
+                        message?.takeIf { it.isNotBlank() }?.let { msg ->
+                            Text(msg, style = MaterialTheme.typography.labelSmall, color = colorScheme.primary)
                         }
                         playlists.forEach { pl ->
                             Row(
@@ -1232,7 +1232,7 @@ fun MuseOfflineShelf(
             contentPadding = PaddingValues(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(tracks, key = { "offline_${it.id}" }) { track ->
+            items(tracks.distinctBy { it.id }, key = { "offline_${it.id}" }) { track ->
                 val trackBytes = cachedSizes[track.id] ?: 0L
                 Box {
                     MuseTrackCard(

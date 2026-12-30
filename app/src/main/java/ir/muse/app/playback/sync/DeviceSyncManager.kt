@@ -13,6 +13,7 @@ import ir.muse.app.domain.model.Track
 import ir.muse.app.playback.controller.PlaybackController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +35,8 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -41,8 +44,6 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
@@ -224,32 +225,59 @@ fun deviceTypeLabelFa(deviceType: String, iconKind: DeviceIconKind = mapDeviceIc
         DeviceIconKind.SPEAKER -> "اسپیکر"
     }
 
+private fun JsonElement?.asPrimitiveOrNull(): JsonPrimitive? =
+    this as? JsonPrimitive
+
+private fun JsonElement?.asStringOrNull(): String? {
+    val prim = asPrimitiveOrNull() ?: return null
+    if (prim is JsonNull) return null
+    return prim.contentOrNull
+}
+
+private fun JsonElement?.asLongOrNull(): Long? {
+    val prim = asPrimitiveOrNull() ?: return null
+    if (prim is JsonNull) return null
+    return prim.longOrNull
+}
+
+private fun JsonElement?.asFloatOrNull(): Float? {
+    val prim = asPrimitiveOrNull() ?: return null
+    if (prim is JsonNull) return null
+    return prim.floatOrNull
+}
+
+private fun JsonElement?.asBooleanOrNull(): Boolean? {
+    val prim = asPrimitiveOrNull() ?: return null
+    if (prim is JsonNull) return null
+    return prim.booleanOrNull
+}
+
 fun extractRemotePlaybackState(payload: JsonObject): RemotePlaybackStateDto? {
-    val trackId = payload["trackId"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
-    val activeDeviceId = payload["activeDeviceId"]?.jsonPrimitive?.contentOrNull.orEmpty().trim()
+    val trackId = payload["trackId"].asStringOrNull().orEmpty().trim()
+    val activeDeviceId = payload["activeDeviceId"].asStringOrNull().orEmpty().trim()
     if (trackId.isEmpty() && activeDeviceId.isEmpty()) return null
-    val posMs = payload["positionMs"]?.jsonPrimitive?.longOrNull
-        ?: payload["positionSeconds"]?.jsonPrimitive?.longOrNull?.times(1000L)
+    val posMs = payload["positionMs"].asLongOrNull()
+        ?: payload["positionSeconds"].asLongOrNull()?.times(1000L)
         ?: 0L
     val queueIds = (payload["queueTrackIds"] as? JsonArray)
-        ?.mapNotNull { it.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }
+        ?.mapNotNull { it.asStringOrNull()?.trim()?.takeIf(String::isNotEmpty) }
         .orEmpty()
-    val volume = payload["volume"]?.jsonPrimitive?.floatOrNull?.coerceIn(0f, 1f)
+    val volume = payload["volume"].asFloatOrNull()?.coerceIn(0f, 1f)
     return RemotePlaybackStateDto(
         activeDeviceId = activeDeviceId,
         trackId = trackId,
-        title = payload["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-        artist = payload["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-        coverUrl = payload["coverUrl"]?.jsonPrimitive?.contentOrNull,
-        isPlaying = payload["isPlaying"]?.jsonPrimitive?.booleanOrNull ?: false,
+        title = payload["title"].asStringOrNull().orEmpty(),
+        artist = payload["artist"].asStringOrNull().orEmpty(),
+        coverUrl = payload["coverUrl"].asStringOrNull(),
+        isPlaying = payload["isPlaying"].asBooleanOrNull() ?: false,
         positionMs = posMs.coerceAtLeast(0L),
-        durationMs = payload["durationMs"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L,
-        shuffle = payload["shuffle"]?.jsonPrimitive?.booleanOrNull ?: false,
-        shuffleMode = payload["shuffleMode"]?.jsonPrimitive?.contentOrNull,
-        repeatMode = payload["repeatMode"]?.jsonPrimitive?.contentOrNull,
+        durationMs = payload["durationMs"].asLongOrNull()?.coerceAtLeast(0L) ?: 0L,
+        shuffle = payload["shuffle"].asBooleanOrNull() ?: false,
+        shuffleMode = payload["shuffleMode"].asStringOrNull(),
+        repeatMode = payload["repeatMode"].asStringOrNull(),
         volume = volume,
         queueTrackIds = queueIds,
-        updatedAt = payload["updatedAt"]?.jsonPrimitive?.longOrNull ?: 0L,
+        updatedAt = payload["updatedAt"].asLongOrNull() ?: 0L,
     )
 }
 
@@ -416,7 +444,10 @@ class DeviceSyncManager(
         customName = prefs.getString(KEY_CUSTOM_DEVICE_NAME, null),
     )
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e(TAG, "Unhandled error in DeviceSyncManager coroutine", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
     private var active = false
     private var sessionDeviceId: String? = null
     private var ws: WebSocket? = null
@@ -938,73 +969,77 @@ class DeviceSyncManager(
     }
 
     private fun handleMessage(raw: String) {
-        val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return
-        val type = root["type"]?.jsonPrimitive?.contentOrNull ?: return
-        val payload = root["payload"] as? JsonObject ?: return
+        runCatching {
+            val root = json.parseToJsonElement(raw) as? JsonObject ?: return
+            val type = root["type"].asStringOrNull() ?: return
+            val payload = root["payload"] as? JsonObject ?: return
 
-        when (type) {
-            "connected" -> {
-                sessionDeviceId = payload["deviceId"]?.jsonPrimitive?.contentOrNull
-                Log.i(TAG, "Server sessionDeviceId=$sessionDeviceId (local=$deviceId)")
-                rebuildDevicesList()
-            }
-
-            "device.connected", "device.disconnected" -> {
-                refreshDevices(showLoading = false)
-            }
-
-            "playback.state" -> {
-                val parsed = extractRemotePlaybackState(payload) ?: return
-                if (!isForThisDevice(parsed.activeDeviceId)) {
-                    _remotePlaybackState.value = parsed
+            when (type) {
+                "connected" -> {
+                    sessionDeviceId = payload["deviceId"].asStringOrNull()
+                    Log.i(TAG, "Server sessionDeviceId=$sessionDeviceId (local=$deviceId)")
                     rebuildDevicesList()
                 }
-            }
 
-            "playback.command" -> {
-                val targetId = payload["targetDeviceId"]?.jsonPrimitive?.contentOrNull
-                if (!targetId.isNullOrBlank() && !isForThisDevice(targetId)) return
-                val command = payload["command"]?.jsonPrimitive?.contentOrNull?.let(::normalizeRemoteCommand) ?: return
-                Log.i(TAG, "Received command=$command target=$targetId")
-                scope.launch(Dispatchers.Main.immediate) {
-                    applyRemoteCommand(command, payload)
+                "device.connected", "device.disconnected" -> {
+                    refreshDevices(showLoading = false)
+                }
+
+                "playback.state" -> {
+                    val parsed = extractRemotePlaybackState(payload) ?: return
+                    if (!isForThisDevice(parsed.activeDeviceId)) {
+                        _remotePlaybackState.value = parsed
+                        rebuildDevicesList()
+                    }
+                }
+
+                "playback.command" -> {
+                    val targetId = payload["targetDeviceId"].asStringOrNull()
+                    if (!targetId.isNullOrBlank() && !isForThisDevice(targetId)) return
+                    val command = payload["command"].asStringOrNull()?.let(::normalizeRemoteCommand) ?: return
+                    Log.i(TAG, "Received command=$command target=$targetId")
+                    scope.launch(Dispatchers.Main.immediate) {
+                        applyRemoteCommand(command, payload)
+                    }
+                }
+
+                "library.like_updated" -> {
+                    val trackId = payload["trackId"].asStringOrNull() ?: return
+                    val liked = payload["liked"].asBooleanOrNull() ?: return
+                    musicRepository.applyRemoteLikeUpdate(trackId, liked)
+                }
+
+                "device.transfer" -> {
+                    val targetId = payload["targetDeviceId"].asStringOrNull() ?: return
+                    Log.i(TAG, "Received transfer target=$targetId (local=$deviceId session=$sessionDeviceId)")
+                    if (!isForThisDevice(targetId)) return
+                    val transferId = payload["transferId"].asStringOrNull()
+                    val snap = payload["snapshot"] as? JsonObject
+                    scope.launch(Dispatchers.Main.immediate) {
+                        handleTransfer(transferId, targetId, snap)
+                    }
+                }
+
+                "device.transfer_ack" -> {
+                    val ok = payload["ok"].asBooleanOrNull() ?: false
+                    if (!ok) {
+                        val err = payload["error"].asStringOrNull()
+                        showTransientMessage(
+                            if (err == "NO_ONLINE_TARGET_DEVICE") "دستگاه مقصد در دسترس نیست."
+                            else "انتقال پخش ناموفق بود.",
+                        )
+                    }
                 }
             }
-
-            "library.like_updated" -> {
-                val trackId = payload["trackId"]?.jsonPrimitive?.contentOrNull ?: return
-                val liked = payload["liked"]?.jsonPrimitive?.booleanOrNull ?: return
-                musicRepository.applyRemoteLikeUpdate(trackId, liked)
-            }
-
-            "device.transfer" -> {
-                val targetId = payload["targetDeviceId"]?.jsonPrimitive?.contentOrNull ?: return
-                Log.i(TAG, "Received transfer target=$targetId (local=$deviceId session=$sessionDeviceId)")
-                if (!isForThisDevice(targetId)) return
-                val transferId = payload["transferId"]?.jsonPrimitive?.contentOrNull
-                val snap = payload["snapshot"] as? JsonObject
-                scope.launch(Dispatchers.Main.immediate) {
-                    handleTransfer(transferId, targetId, snap)
-                }
-            }
-
-            "device.transfer_ack" -> {
-                val ok = payload["ok"]?.jsonPrimitive?.booleanOrNull ?: false
-                if (!ok) {
-                    val err = payload["error"]?.jsonPrimitive?.contentOrNull
-                    showTransientMessage(
-                        if (err == "NO_ONLINE_TARGET_DEVICE") "دستگاه مقصد در دسترس نیست."
-                        else "انتقال پخش ناموفق بود.",
-                    )
-                }
-            }
+        }.onFailure { err ->
+            Log.w(TAG, "Ignoring malformed WS message: ${err.message}")
         }
     }
 
     private suspend fun applyRemoteCommand(command: String, payload: JsonObject) {
         when (normalizeRemoteCommand(command)) {
             "PLAY" -> {
-                val trackId = payload["trackId"]?.jsonPrimitive?.contentOrNull
+                val trackId = payload["trackId"].asStringOrNull()
                 if (!trackId.isNullOrBlank()) {
                     val track = musicRepository.resolvePlaybackTrack(trackId).getOrNull()
                     if (track != null) playbackController.playTrack(track)
@@ -1018,25 +1053,25 @@ class DeviceSyncManager(
             "NEXT" -> playbackController.skipNext()
             "PREVIOUS" -> playbackController.skipPrevious()
             "SEEK" -> {
-                val posMs = payload["positionMs"]?.jsonPrimitive?.longOrNull
-                    ?: payload["positionSeconds"]?.jsonPrimitive?.longOrNull?.times(1000L)
+                val posMs = payload["positionMs"].asLongOrNull()
+                    ?: payload["positionSeconds"].asLongOrNull()?.times(1000L)
                 if (posMs != null) playbackController.seekTo(posMs)
             }
             "SET_VOLUME" -> {
-                val rawVol = payload["volume"]?.jsonPrimitive?.floatOrNull
+                val rawVol = payload["volume"].asFloatOrNull()
                 if (rawVol != null) {
                     val normalized = if (rawVol > 1f) rawVol / 100f else rawVol
                     playbackController.setVolume(normalized.coerceIn(0f, 1f))
                 }
             }
             "SET_SHUFFLE" -> {
-                when (payload["shuffleMode"]?.jsonPrimitive?.contentOrNull) {
+                when (payload["shuffleMode"].asStringOrNull()) {
                     "off" -> playbackController.setShuffleMode(ShuffleMode.OFF)
                     "queue" -> playbackController.setShuffleMode(ShuffleMode.QUEUE)
                     "catalog" -> playbackController.setShuffleMode(ShuffleMode.CATALOG)
                     "similar" -> playbackController.setShuffleMode(ShuffleMode.SIMILAR)
                     else -> {
-                        val want = payload["shuffle"]?.jsonPrimitive?.booleanOrNull
+                        val want = payload["shuffle"].asBooleanOrNull()
                         if (want != null) {
                             playbackController.setShuffleMode(if (want) ShuffleMode.QUEUE else ShuffleMode.OFF)
                         }
@@ -1044,7 +1079,7 @@ class DeviceSyncManager(
                 }
             }
             "SET_REPEAT" -> {
-                when (payload["repeatMode"]?.jsonPrimitive?.contentOrNull) {
+                when (payload["repeatMode"].asStringOrNull()) {
                     "off" -> playbackController.setRepeatMode(RepeatMode.OFF)
                     "all" -> playbackController.setRepeatMode(RepeatMode.ALL)
                     "one" -> playbackController.setRepeatMode(RepeatMode.ONE)
@@ -1071,17 +1106,17 @@ class DeviceSyncManager(
         val sent = ws?.send(ack.toString()) ?: false
         Log.i(TAG, "Sent transfer_ack ok=true sent=$sent target=$targetId")
 
-        val trackId = snap?.get("trackId")?.jsonPrimitive?.contentOrNull
-        if (!trackId.isNullOrBlank()) {
+        val trackId = snap?.get("trackId").asStringOrNull()
+        if (!trackId.isNullOrBlank() && snap != null) {
             val resolved = musicRepository.resolvePlaybackTrack(trackId).getOrNull()
                 ?: Track(
                     id = trackId,
-                    title = snap["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    artistName = snap["artist"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                    coverUrl = snap["coverUrl"]?.jsonPrimitive?.contentOrNull,
+                    title = snap["title"].asStringOrNull().orEmpty(),
+                    artistName = snap["artist"].asStringOrNull().orEmpty(),
+                    coverUrl = snap["coverUrl"].asStringOrNull(),
                 )
             val queueIds = (snap["queueTrackIds"] as? JsonArray)
-                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                ?.mapNotNull { it.asStringOrNull() }
                 ?.filter { it.isNotBlank() && it != trackId }
                 ?.distinct()
                 ?.take(25)
@@ -1095,26 +1130,26 @@ class DeviceSyncManager(
             } else {
                 emptyList()
             }
-            when (snap["shuffleMode"]?.jsonPrimitive?.contentOrNull) {
+            when (snap["shuffleMode"].asStringOrNull()) {
                 "off" -> playbackController.setShuffleMode(ShuffleMode.OFF)
                 "queue" -> playbackController.setShuffleMode(ShuffleMode.QUEUE)
                 "catalog" -> playbackController.setShuffleMode(ShuffleMode.CATALOG)
                 "similar" -> playbackController.setShuffleMode(ShuffleMode.SIMILAR)
                 else -> {
-                    snap["shuffle"]?.jsonPrimitive?.booleanOrNull?.let { want ->
+                    snap["shuffle"].asBooleanOrNull()?.let { want ->
                         playbackController.setShuffleMode(if (want) ShuffleMode.QUEUE else ShuffleMode.OFF)
                     }
                 }
             }
-            when (snap["repeatMode"]?.jsonPrimitive?.contentOrNull) {
+            when (snap["repeatMode"].asStringOrNull()) {
                 "off" -> playbackController.setRepeatMode(RepeatMode.OFF)
                 "all" -> playbackController.setRepeatMode(RepeatMode.ALL)
                 "one" -> playbackController.setRepeatMode(RepeatMode.ONE)
             }
             val fullQueue = (listOf(resolved) + extraQueue).distinctBy { it.id }
-            val posMs = snap["positionMs"]?.jsonPrimitive?.longOrNull?.coerceAtLeast(0L) ?: 0L
+            val posMs = snap["positionMs"].asLongOrNull()?.coerceAtLeast(0L) ?: 0L
             playbackController.playTrack(resolved, fullQueue, startPositionMs = posMs)
-            val shouldPlay = snap["isPlaying"]?.jsonPrimitive?.booleanOrNull ?: true
+            val shouldPlay = snap["isPlaying"].asBooleanOrNull() ?: true
             if (!shouldPlay && playbackController.state.value.isPlaying) {
                 playbackController.togglePlayPause()
             }

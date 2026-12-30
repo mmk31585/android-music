@@ -744,8 +744,9 @@ fun HomeScreen(
                 }
             }
         } else if (error != null) {
+            val errMsg = error.orEmpty()
             item {
-                MuseErrorState(message = error!!, onRetry = { reloadKey++ })
+                MuseErrorState(message = errMsg, onRetry = { reloadKey++ })
             }
         } else {
             val data = feed ?: HomeFeed()
@@ -847,14 +848,15 @@ fun HomeScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         MuseSectionHeader(title = "برای تو")
+                        val forYouItems = data.forYou.distinctBy { it.id }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(data.forYou, key = { "fy_${it.id}" }) { track ->
+                            items(forYouItems, key = { "fy_${it.id}" }) { track ->
                                 MuseTrackCard(
                                     track = track,
-                                    onClick = { onPlayTrack(track, data.forYou) },
+                                    onClick = { onPlayTrack(track, forYouItems) },
                                 )
                             }
                         }
@@ -866,14 +868,15 @@ fun HomeScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         MuseSectionHeader(title = "چون به «${data.becauseSeedTitle}» گوش دادید")
+                        val becauseItems = data.becauseYouListened.distinctBy { it.id }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(data.becauseYouListened, key = { "byl_${it.id}" }) { track ->
+                            items(becauseItems, key = { "byl_${it.id}" }) { track ->
                                 MuseTrackCard(
                                     track = track,
-                                    onClick = { onPlayTrack(track, data.becauseYouListened) },
+                                    onClick = { onPlayTrack(track, becauseItems) },
                                 )
                             }
                         }
@@ -885,14 +888,15 @@ fun HomeScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         MuseSectionHeader(title = "کشف هفتگی")
+                        val discoverItems = data.discoverWeekly.distinctBy { it.id }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(data.discoverWeekly, key = { "dw_${it.id}" }) { track ->
+                            items(discoverItems, key = { "dw_${it.id}" }) { track ->
                                 MuseTrackCard(
                                     track = track,
-                                    onClick = { onPlayTrack(track, data.discoverWeekly) },
+                                    onClick = { onPlayTrack(track, discoverItems) },
                                 )
                             }
                         }
@@ -908,7 +912,7 @@ fun HomeScreen(
                     !sec.id.equals("trending", ignoreCase = true) &&
                     !sec.id.startsWith("because_of_", ignoreCase = true) &&
                     !sec.tasteBreaker
-            }
+            }.distinctBy { it.id }
             if (extraSections.isNotEmpty()) {
                 items(extraSections, key = { "sec_${it.id}" }) { section ->
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -925,14 +929,15 @@ fun HomeScreen(
                                 )
                             }
                         }
+                        val sectionItems = section.items.distinctBy { it.id }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(section.items, key = { "sec_${section.id}_${it.id}" }) { track ->
+                            items(sectionItems, key = { "sec_${section.id}_${it.id}" }) { track ->
                                 MuseTrackCard(
                                     track = track,
-                                    onClick = { onPlayTrack(track, section.items) },
+                                    onClick = { onPlayTrack(track, sectionItems) },
                                 )
                             }
                         }
@@ -1048,14 +1053,15 @@ fun HomeScreen(
                             actionLabel = "مشاهده همه",
                             onActionClick = onSeeMoreNewReleases,
                         )
+                        val newReleaseItems = data.newReleases.distinctBy { it.id }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(data.newReleases, key = { it.id }) { track ->
+                            items(newReleaseItems, key = { it.id }) { track ->
                                 MuseTrackCard(
                                     track = track,
-                                    onClick = { onPlayTrack(track, data.newReleases) },
+                                    onClick = { onPlayTrack(track, newReleaseItems) },
                                 )
                             }
                         }
@@ -1071,7 +1077,7 @@ fun HomeScreen(
                         onActionClick = onSeeMorePopular,
                     )
                 }
-                items(data.popular.take(15), key = { "pop_${it.id}" }) { track ->
+                items(data.popular.distinctBy { it.id }.take(15), key = { "pop_${it.id}" }) { track ->
                     val isLiked = likedIds.contains(track.id)
                     MuseTrackRow(
                         track = track,
@@ -1092,14 +1098,15 @@ fun HomeScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         MuseSectionHeader(title = "اخیراً شنیده‌شده")
+                        val recentItems = data.recentlyPlayed.distinctBy { it.id }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(data.recentlyPlayed, key = { "rec_${it.id}" }) { track ->
+                            items(recentItems, key = { "rec_${it.id}" }) { track ->
                                 MuseTrackCard(
                                     track = track,
-                                    onClick = { onPlayTrack(track, data.recentlyPlayed) },
+                                    onClick = { onPlayTrack(track, recentItems) },
                                 )
                             }
                         }
@@ -1235,14 +1242,15 @@ fun HomeScreen(
                                 )
                             }
                         }
+                        val uniqueRandomTracks = randomTracks.distinctBy { it.id }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(randomTracks, key = { "random_${it.id}" }) { track ->
+                            items(uniqueRandomTracks, key = { "random_${it.id}" }) { track ->
                                 MuseTrackCard(
                                     track = track,
-                                    onClick = { onPlayTrack(track, randomTracks) },
+                                    onClick = { onPlayTrack(track, uniqueRandomTracks) },
                                 )
                             }
                         }
@@ -1648,7 +1656,8 @@ private fun NotificationsSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 16.dp),
                     ) {
-                        items(filteredNotifications, key = { "notif_${it.id}_${it.createdAt}" }) { item ->
+                        val uniqueNotifications = filteredNotifications.distinctBy { "${it.id}_${it.createdAt}" }
+                        items(uniqueNotifications, key = { "notif_${it.id}_${it.createdAt}" }) { item ->
                             NotificationCard(
                                 item = item,
                                 onClick = { onNotificationClick(item) },

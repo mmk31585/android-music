@@ -35,6 +35,8 @@ import ir.muse.app.MainActivity
 import ir.muse.app.MuseApplication
 import ir.muse.app.domain.model.Track
 import ir.muse.app.feature.player.LockScreenPlayerActivity
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,7 +52,10 @@ import kotlinx.coroutines.launch
 class MusePlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.e("MusePlaybackService", "Unhandled playback service error", throwable)
+    }
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + serviceExceptionHandler)
 
     // Automatically bring up Samsung Music-style LockScreenPlayerActivity when phone locks while playing,
     // even when Muse is in the background, using a silent full-screen intent notification (Android 10-15).
@@ -351,7 +356,10 @@ class MusePlaybackService : MediaSessionService() {
 
     @OptIn(UnstableApi::class)
     private fun updateCustomButtons(session: MediaSession) {
-        session.setMediaButtonPreferences(buildCustomButtons(session.player))
+        if (mediaSession == null) return
+        runCatching {
+            session.setMediaButtonPreferences(buildCustomButtons(session.player))
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {

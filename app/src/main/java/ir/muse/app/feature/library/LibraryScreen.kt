@@ -420,7 +420,7 @@ fun LibraryScreen(
                     }
 
                     error != null && activeTab != LibraryTab.OFFLINE && playlists.isEmpty() && offlineTracks.isEmpty() -> {
-                        MuseErrorState(message = error!!, onRetry = { reloadKey++ })
+                        MuseErrorState(message = error.orEmpty(), onRetry = { reloadKey++ })
                     }
 
                     else -> {
@@ -499,7 +499,7 @@ fun LibraryScreen(
                                             )
                                         }
                                         if (likedTracks.isNotEmpty()) {
-                                            items(likedTracks.take(3), key = { "fav_prev_${it.id}" }) { track ->
+                                            items(likedTracks.distinctBy { it.id }.take(3), key = { "fav_prev_${it.id}" }) { track ->
                                                 MuseTrackRow(
                                                     track = track,
                                                     isActive = track.id == currentTrackId,
@@ -526,7 +526,7 @@ fun LibraryScreen(
                                                     },
                                                 )
                                             }
-                                            items(playlists.take(4), key = { "pl_${it.id}" }) { pl ->
+                                            items(playlists.distinctBy { it.id }.take(4), key = { "pl_${it.id}" }) { pl ->
                                                 PlaylistRowItem(
                                                     playlist = pl,
                                                     onClick = { onOpenPlaylist(pl.id) },
@@ -553,7 +553,7 @@ fun LibraryScreen(
                                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                                 ) {
-                                                    items(artists, key = { "ar_card_${it.id}" }) { artist ->
+                                                    items(artists.distinctBy { it.id }, key = { "ar_card_${it.id}" }) { artist ->
                                                         Column(
                                                             modifier = Modifier
                                                                 .width(88.dp)
@@ -606,7 +606,7 @@ fun LibraryScreen(
                                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 ) {
-                                                    items(albums, key = { "al_card_${it.id}" }) { album ->
+                                                    items(albums.distinctBy { it.id }, key = { "al_card_${it.id}" }) { album ->
                                                         Column(
                                                             modifier = Modifier
                                                                 .width(128.dp)
@@ -681,7 +681,7 @@ fun LibraryScreen(
                                                 )
                                             }
                                         } else {
-                                            items(playlists, key = { it.id }) { pl ->
+                                            items(playlists.distinctBy { it.id }, key = { it.id }) { pl ->
                                                 PlaylistRowItem(
                                                     playlist = pl,
                                                     onClick = { onOpenPlaylist(pl.id) },
@@ -711,7 +711,7 @@ fun LibraryScreen(
                                             contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            items(likedTracks, key = { "fav_${it.id}" }) { track ->
+                                            items(likedTracks.distinctBy { it.id }, key = { "fav_${it.id}" }) { track ->
                                                 MuseTrackRow(
                                                     track = track,
                                                     isActive = track.id == currentTrackId,
@@ -746,7 +746,7 @@ fun LibraryScreen(
                                             contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            items(artists, key = { "ar_${it.id}" }) { artist ->
+                                            items(artists.distinctBy { it.id }, key = { "ar_${it.id}" }) { artist ->
                                                 ArtistRowItem(
                                                     artist = artist,
                                                     onClick = {
@@ -778,7 +778,7 @@ fun LibraryScreen(
                                             contentPadding = PaddingValues(bottom = 168.dp, top = 8.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            items(albums, key = { "al_${it.id}" }) { album ->
+                                            items(albums.distinctBy { it.id }, key = { "al_${it.id}" }) { album ->
                                                 AlbumRowItem(
                                                     album = album,
                                                     onClick = {

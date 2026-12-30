@@ -10,9 +10,10 @@ import ir.muse.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -51,23 +52,24 @@ object AppUpdater {
                 conn.disconnect()
             }
 
-            val root = Json.parseToJsonElement(body).jsonObject
-            val tag = root["tag_name"]?.jsonPrimitive?.content?.trim().orEmpty()
+            val root = Json.parseToJsonElement(body) as? JsonObject ?: return@withContext null
+            val tag = (root["tag_name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             if (tag.isBlank() || !isNewerVersion(tag, BuildConfig.VERSION_NAME)) {
                 return@withContext null
             }
 
-            val assets = root["assets"]?.jsonArray ?: return@withContext null
+            val assets = root["assets"] as? JsonArray ?: return@withContext null
             val expectedApkName = "MUSE-$tag.apk"
             val apkAsset = assets.firstOrNull { elem ->
-                val name = elem.jsonObject["name"]?.jsonPrimitive?.content?.lowercase().orEmpty()
+                val obj = elem as? JsonObject ?: return@firstOrNull false
+                val name = (obj["name"] as? JsonPrimitive)?.contentOrNull?.lowercase().orEmpty()
                 name == expectedApkName.lowercase()
-            }?.jsonObject ?: return@withContext null
+            } as? JsonObject ?: return@withContext null
 
-            val apkUrl = apkAsset["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
+            val apkUrl = (apkAsset["browser_download_url"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             if (apkUrl.isBlank()) return@withContext null
 
-            val notes = root["body"]?.jsonPrimitive?.content?.trim().orEmpty().take(360)
+            val notes = (root["body"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().take(360)
             AppUpdateInfo(
                 versionTag = tag,
                 apkUrl = apkUrl,

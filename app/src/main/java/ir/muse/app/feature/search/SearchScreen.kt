@@ -379,7 +379,7 @@ fun SearchScreen(
                                         contentPadding = PaddingValues(horizontal = 16.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        items(recentSearches, key = { "rec_$it" }) { item ->
+                                        items(recentSearches.distinct(), key = { "rec_$it" }) { item ->
                                             Box(
                                                 modifier = Modifier
                                                     .heightIn(min = 48.dp)
@@ -409,7 +409,7 @@ fun SearchScreen(
                                         contentPadding = PaddingValues(horizontal = 12.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        items(uiState.suggestedTracks.take(6), key = { "disc_${it.id}" }) { track ->
+                                        items(uiState.suggestedTracks.distinctBy { it.id }.take(6), key = { "disc_${it.id}" }) { track ->
                                             MuseTrackCard(
                                                 track = track,
                                                 onClick = { onPlayTrack(track, uiState.suggestedTracks) },
@@ -420,7 +420,7 @@ fun SearchScreen(
                             }
 
                             item(key = "suggested_header") { MuseSectionHeader(title = "پیشنهادهای پرطرفدار") }
-                            items(uiState.suggestedTracks, key = { "sug_tr_${it.id}" }) { track ->
+                            items(uiState.suggestedTracks.distinctBy { it.id }, key = { "sug_tr_${it.id}" }) { track ->
                                 MuseTrackRow(
                                     track = track,
                                     isActive = track.id == currentTrackId,
@@ -474,7 +474,7 @@ fun SearchScreen(
                                     }
                                 }
                             } else if (uiState.genreTracks.isNotEmpty()) {
-                                items(uiState.genreTracks, key = { "genre_${it.id}" }) { track ->
+                                items(uiState.genreTracks.distinctBy { it.id }, key = { "genre_${it.id}" }) { track ->
                                     MuseTrackRow(
                                         track = track,
                                         isActive = track.id == currentTrackId,
@@ -660,7 +660,7 @@ fun SearchScreen(
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    items(suggestions, key = { "sug_${it.type}_${it.id}" }) { sug ->
+                                    items(suggestions.distinctBy { "${it.type}_${it.id}" }, key = { "sug_${it.type}_${it.id}" }) { sug ->
                                         val icon = when (sug.type) {
                                             "artist" -> Icons.Rounded.Headphones
                                             "album" -> Icons.Rounded.Album
@@ -704,7 +704,7 @@ fun SearchScreen(
 
                         if ((uiState.activeTab == SearchTab.ALL || uiState.activeTab == SearchTab.TRACKS) && results.tracks.isNotEmpty()) {
                             item(key = "header_tracks") { MuseSectionHeader(title = "آهنگ‌ها") }
-                            items(results.tracks, key = { "tr_${it.id}" }) { track ->
+                            items(results.tracks.distinctBy { it.id }, key = { "tr_${it.id}" }) { track ->
                                 SearchTrackRow(
                                     track = track,
                                     coverFallbackUrl = musicRepository.trackCoverFallbackUrl(track.id),
@@ -720,7 +720,7 @@ fun SearchScreen(
 
                         if ((uiState.activeTab == SearchTab.ALL || uiState.activeTab == SearchTab.ARTISTS) && results.artists.isNotEmpty()) {
                             item(key = "header_artists") { MuseSectionHeader(title = "هنرمندان") }
-                            items(results.artists, key = { "ar_${it.id}" }) { artist ->
+                            items(results.artists.distinctBy { it.id }, key = { "ar_${it.id}" }) { artist ->
                                 SearchArtistRow(
                                     artist = artist,
                                     onClick = { onOpenArtist(artist.id) },
@@ -730,7 +730,7 @@ fun SearchScreen(
 
                         if ((uiState.activeTab == SearchTab.ALL || uiState.activeTab == SearchTab.ALBUMS) && results.albums.isNotEmpty()) {
                             item(key = "header_albums") { MuseSectionHeader(title = "آلبوم‌ها") }
-                            items(results.albums, key = { "al_${it.id}" }) { album ->
+                            items(results.albums.distinctBy { it.id }, key = { "al_${it.id}" }) { album ->
                                 SearchAlbumRow(
                                     album = album,
                                     onClick = { onOpenAlbum(album.id) },
@@ -740,7 +740,7 @@ fun SearchScreen(
 
                         if ((uiState.activeTab == SearchTab.ALL || uiState.activeTab == SearchTab.PLAYLISTS) && results.playlists.isNotEmpty()) {
                             item(key = "header_playlists") { MuseSectionHeader(title = "پلی‌لیست‌ها") }
-                            items(results.playlists, key = { "pl_${it.id}" }) { pl ->
+                            items(results.playlists.distinctBy { it.id }, key = { "pl_${it.id}" }) { pl ->
                                 SearchPlaylistRow(
                                     playlist = pl,
                                     onClick = { onOpenPlaylist(pl.id) },
