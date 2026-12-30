@@ -499,107 +499,109 @@ fun DetailScreen(
                     ),
                 ),
             )
-            .statusBarsPadding(),
+            .then(if (isArtist) Modifier else Modifier.statusBarsPadding()),
     ) {
+        val viewState = when {
+            loading -> 0
+            error != null -> 1
+            else -> 2
+        }
+
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = onBack,
+            // Top bar (stacked for non-artist screens; floating overlay for Artist hero below)
+            if (!isArtist) {
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(colorScheme.surfaceContainerHigh),
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "بازگشت",
-                        tint = colorScheme.onSurface,
-                    )
-                }
-                if (target is DetailTarget.Playlist && !isGuest) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(
-                            onClick = {
-                                val nextPublic = !playlistIsPublic
-                                playlistIsPublic = nextPublic
-                                subtitle = "${tracks.size} آهنگ • ${if (nextPublic) "عمومی" else "خصوصی"}"
-                                scope.launch {
-                                    musicRepository.updatePlaylist(
-                                        playlistId = target.id,
-                                        name = title,
-                                        description = playlistDescription,
-                                        coverUrl = coverUrl,
-                                        isPublic = nextPublic,
-                                    ).onSuccess {
-                                        snackbarHostState.showSnackbar(
-                                            message = if (nextPublic) "پلی‌لیست عمومی شد" else "پلی‌لیست خصوصی شد",
-                                            duration = SnackbarDuration.Short,
-                                        )
-                                    }.onFailure {
-                                        playlistIsPublic = !nextPublic
-                                        subtitle = "${tracks.size} آهنگ • ${if (!nextPublic) "عمومی" else "خصوصی"}"
-                                        snackbarHostState.showSnackbar(
-                                            message = "تغییر وضعیت پلی‌لیست انجام نشد",
-                                            duration = SnackbarDuration.Short,
-                                        )
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.surfaceContainerHigh),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "بازگشت",
+                            tint = colorScheme.onSurface,
+                        )
+                    }
+                    if (target is DetailTarget.Playlist && !isGuest) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            IconButton(
+                                onClick = {
+                                    val nextPublic = !playlistIsPublic
+                                    playlistIsPublic = nextPublic
+                                    subtitle = "${tracks.size} آهنگ • ${if (nextPublic) "عمومی" else "خصوصی"}"
+                                    scope.launch {
+                                        musicRepository.updatePlaylist(
+                                            playlistId = target.id,
+                                            name = title,
+                                            description = playlistDescription,
+                                            coverUrl = coverUrl,
+                                            isPublic = nextPublic,
+                                        ).onSuccess {
+                                            snackbarHostState.showSnackbar(
+                                                message = if (nextPublic) "پلی‌لیست عمومی شد" else "پلی‌لیست خصوصی شد",
+                                                duration = SnackbarDuration.Short,
+                                            )
+                                        }.onFailure {
+                                            playlistIsPublic = !nextPublic
+                                            subtitle = "${tracks.size} آهنگ • ${if (!nextPublic) "عمومی" else "خصوصی"}"
+                                            snackbarHostState.showSnackbar(
+                                                message = "تغییر وضعیت پلی‌لیست انجام نشد",
+                                                duration = SnackbarDuration.Short,
+                                            )
+                                        }
                                     }
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.surfaceContainerHigh),
-                        ) {
-                            Icon(
-                                imageVector = if (playlistIsPublic) Icons.Rounded.Public else Icons.Rounded.Lock,
-                                contentDescription = if (playlistIsPublic) "تبدیل به خصوصی" else "تبدیل به عمومی",
-                                tint = if (playlistIsPublic) colorScheme.primary else colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                renameText = title
-                                showRenameDialog = true
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.surfaceContainerHigh),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "تغییر نام پلی‌لیست",
-                                tint = colorScheme.onSurface,
-                            )
-                        }
-                        IconButton(
-                            onClick = { showDeleteConfirm = true },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.surfaceContainerHigh),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "حذف پلی‌لیست",
-                                tint = colorScheme.error,
-                            )
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.surfaceContainerHigh),
+                            ) {
+                                Icon(
+                                    imageVector = if (playlistIsPublic) Icons.Rounded.Public else Icons.Rounded.Lock,
+                                    contentDescription = if (playlistIsPublic) "تبدیل به خصوصی" else "تبدیل به عمومی",
+                                    tint = if (playlistIsPublic) colorScheme.primary else colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    renameText = title
+                                    showRenameDialog = true
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.surfaceContainerHigh),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "تغییر نام پلی‌لیست",
+                                    tint = colorScheme.onSurface,
+                                )
+                            }
+                            IconButton(
+                                onClick = { showDeleteConfirm = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(colorScheme.surfaceContainerHigh),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "حذف پلی‌لیست",
+                                    tint = colorScheme.error,
+                                )
+                            }
                         }
                     }
                 }
-            }
-
-            val viewState = when {
-                loading -> 0
-                error != null -> 1
-                else -> 2
             }
 
             Crossfade(
@@ -656,7 +658,7 @@ fun DetailScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(380.dp)
+                                                .height(420.dp)
                                                 .background(colorScheme.surfaceContainerLow),
                                         ) {
                                             MuseArtworkImage(
@@ -1420,6 +1422,25 @@ fun DetailScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (isArtist) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.42f)),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "بازگشت",
+                    tint = Color.White,
+                )
             }
         }
 
