@@ -1277,7 +1277,7 @@ class DeviceSyncManager(
         private const val KEY_CUSTOM_DEVICE_NAME = "custom_device_name"
         private const val KEY_DEVICE_ALIASES = "device_aliases"
         private const val HEARTBEAT_INTERVAL_MS = 20_000L
-        private const val REST_POLL_FALLBACK_INTERVAL_MS = 650L
+        private const val REST_POLL_FALLBACK_INTERVAL_MS = 2_500L
         private const val REST_POLL_CONNECTED_INTERVAL_MS = 10_000L
         private const val DEVICE_REFRESH_INTERVAL_MS = 10_000L
     }
