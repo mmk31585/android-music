@@ -889,48 +889,27 @@ fun FullscreenPlayerScreen(
                     )
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!isGuest && deviceSyncManager != null && hasOnlineOtherDevice) {
                 IconButton(
-                    onClick = { activeTab = if (activeTab == PlayerTab.LYRICS) PlayerTab.ARTWORK else PlayerTab.LYRICS },
-                    enabled = !lyricsLoading && hasLyrics,
+                    onClick = { showDevicesDialog = true },
                     modifier = Modifier.size(48.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
-                            .background(if (activeTab == PlayerTab.LYRICS && hasLyrics) accent.copy(alpha = 0.18f) else Color.Transparent),
+                            .background(accent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            Icons.Rounded.Lyrics,
-                            contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
-                            tint = when {
-                                !lyricsLoading && !hasLyrics -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                                activeTab == PlayerTab.LYRICS -> accent
-                                else -> colorScheme.onSurfaceVariant
-                            },
+                            Icons.Rounded.Devices,
+                            contentDescription = "دستگاه‌های متصل",
+                            tint = accent,
                         )
                     }
                 }
-                IconButton(
-                    onClick = { activeTab = if (activeTab == PlayerTab.QUEUE) PlayerTab.ARTWORK else PlayerTab.QUEUE },
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (activeTab == PlayerTab.QUEUE) accent.copy(alpha = 0.18f) else Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "صف پخش",
-                            tint = if (activeTab == PlayerTab.QUEUE) accent else colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+            } else {
+                Spacer(Modifier.size(48.dp))
             }
         }
 
@@ -2067,12 +2046,13 @@ fun FullscreenPlayerScreen(
 
         Spacer(Modifier.height(6.dp))
 
-        // Tidy quick action row (Like, Add to Playlist, Radio, Lyrics, Queue, Connected Devices, Share)
-        // Minimum 48dp touch targets; scrolls horizontally cleanly on narrow phones.
+        // Focused bottom action bar: only the most-used controls (Like, Lyrics, Queue).
+        // Secondary actions (Radio, Add to Playlist, Sleep Timer, Devices, Artist, Album, Share)
+        // live cleanly inside the More (⋮) sheet.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .padding(horizontal = 24.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2089,23 +2069,7 @@ fun FullscreenPlayerScreen(
                         }
                     },
                 )
-                PlayerQuickActionButton(
-                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = "افزودن به پلی‌لیست",
-                    tint = colorScheme.onSurfaceVariant,
-                    active = false,
-                    accent = accent,
-                    onClick = { showAddToPlaylist = true },
-                )
             }
-            PlayerQuickActionButton(
-                icon = Icons.Rounded.AutoAwesome,
-                contentDescription = "رادیو این آهنگ",
-                tint = colorScheme.onSurfaceVariant,
-                active = false,
-                accent = accent,
-                onClick = { controller.startTrackRadio(track) },
-            )
             PlayerQuickActionButton(
                 icon = Icons.Rounded.Lyrics,
                 contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
@@ -2126,25 +2090,6 @@ fun FullscreenPlayerScreen(
                 active = activeTab == PlayerTab.QUEUE,
                 accent = accent,
                 onClick = { activeTab = if (activeTab == PlayerTab.QUEUE) PlayerTab.ARTWORK else PlayerTab.QUEUE },
-            )
-            if (!isGuest && deviceSyncManager != null) {
-                PlayerQuickActionButton(
-                    icon = Icons.Rounded.Devices,
-                    contentDescription = "دستگاه‌های متصل",
-                    tint = if (hasOnlineOtherDevice) accent else colorScheme.onSurfaceVariant,
-                    active = hasOnlineOtherDevice,
-                    accent = accent,
-                    showBadgeDot = hasOnlineOtherDevice,
-                    onClick = { showDevicesDialog = true },
-                )
-            }
-            PlayerQuickActionButton(
-                icon = Icons.Rounded.Share,
-                contentDescription = "اشتراک‌گذاری",
-                tint = colorScheme.onSurfaceVariant,
-                active = false,
-                accent = accent,
-                onClick = { showShareSheet = true },
             )
         }
         Spacer(Modifier.height(6.dp))
