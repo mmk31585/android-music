@@ -78,7 +78,9 @@ class PlaybackController(
         val stepDelay = (durationMs / safeSteps).coerceAtLeast(12L)
         for (i in 0..safeSteps) {
             val t = i.toFloat() / safeSteps.toFloat()
-            mc.volume = (from + (to - from) * t).coerceIn(0f, 1f)
+            val v = (from + (to - from) * t).coerceIn(0f, 1f)
+            cachedVolume = v
+            runCatching { mc.volume = v }
             if (i < safeSteps) delay(stepDelay)
         }
     }
@@ -93,6 +95,7 @@ class PlaybackController(
             }
         }
     }
+    @Volatile private var cachedVolume: Float = 1f
     private var activeListenTrackId: String? = null
     private var activeListenStartMs: Long = 0L
     private var accumulatedListenMs: Long = 0L
@@ -592,13 +595,24 @@ class PlaybackController(
         _state.update { it.copy(positionMs = clamped) }
     }
 
-    fun setVolume(volume: Float) {
-        fadeJob?.cancel()
-        val clamped = volume.coerceIn(0f, 1f)
-        controller?.volume = clamped
+    private fun runOnMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            block()
+        } else {
+            scope.launch(Dispatchers.Main.immediate) { block() }
+        }
     }
 
-    fun getVolume(): Float = controller?.volume?.coerceIn(0f, 1f) ?: 1f
+    fun setVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        cachedVolume = clamped
+        runOnMain {
+            fadeJob?.cancel()
+            runCatching { controller?.volume = clamped }
+        }
+    }
+
+    fun getVolume(): Float = cachedVolume
 
     fun skipNext() {
         val mc = controller ?: return
