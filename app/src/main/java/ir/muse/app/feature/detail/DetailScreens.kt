@@ -646,57 +646,38 @@ fun DetailScreen(
                                 contentPadding = PaddingValues(bottom = 176.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                // Full-bleed atmospheric artist hero banner with subtle ambient aura
+                                // Edge-to-edge full-bleed atmospheric artist hero (no box, no border)
                                 item(key = "artist_hero") {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp),
                                     ) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(340.dp)
-                                                .padding(horizontal = 10.dp)
-                                                .clip(RoundedCornerShape(30.dp))
-                                                .background(colorScheme.surfaceContainerHigh)
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = colorScheme.primary.copy(alpha = 0.22f),
-                                                    shape = RoundedCornerShape(30.dp),
-                                                ),
+                                                .height(380.dp)
+                                                .background(colorScheme.surfaceContainerLow),
                                         ) {
                                             MuseArtworkImage(
-                                                url = coverUrl,
+                                                url = upgradeHighResArtistUrl(coverUrl),
                                                 contentDescription = title,
                                                 modifier = Modifier.fillMaxSize(),
-                                                shape = RoundedCornerShape(30.dp),
-                                                iconSize = 84.dp,
+                                                shape = RoundedCornerShape(0.dp),
+                                                iconSize = 96.dp,
                                                 fallbackIcon = Icons.Rounded.Person,
                                             )
-                                            // Subtle top + smooth deep bottom gradient scrim for rich depth
+                                            // Seamless top + deep bottom scrim fading directly into background
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
                                                     .background(
                                                         Brush.verticalGradient(
-                                                            0f to Color.Black.copy(alpha = 0.22f),
-                                                            0.35f to Color.Transparent,
-                                                            0.62f to colorScheme.background.copy(alpha = 0.42f),
-                                                            1f to colorScheme.background.copy(alpha = 0.96f),
-                                                        ),
-                                                    ),
-                                            )
-                                            // Soft accent ambient glow near bottom edge
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(
-                                                        Brush.radialGradient(
-                                                            colors = listOf(
-                                                                colorScheme.primary.copy(alpha = 0.20f),
-                                                                Color.Transparent,
-                                                            ),
+                                                            0f to Color.Black.copy(alpha = 0.28f),
+                                                            0.30f to Color.Transparent,
+                                                            0.58f to colorScheme.background.copy(alpha = 0.45f),
+                                                            0.88f to colorScheme.background.copy(alpha = 0.92f),
+                                                            1f to colorScheme.background,
                                                         ),
                                                     ),
                                             )
@@ -704,7 +685,7 @@ fun DetailScreen(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomStart)
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                                                    .padding(horizontal = 20.dp, vertical = 14.dp),
                                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
                                                 Row(
@@ -713,11 +694,11 @@ fun DetailScreen(
                                                 ) {
                                                     Text(
                                                         text = title,
-                                                        style = MaterialTheme.typography.headlineLarge.copy(
+                                                        style = MaterialTheme.typography.displaySmall.copy(
                                                             textDirection = TextDirection.Content,
                                                         ),
                                                         color = Color.White,
-                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontWeight = FontWeight.Black,
                                                         maxLines = 2,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
@@ -734,7 +715,7 @@ fun DetailScreen(
                                                     Text(
                                                         text = displaySubtitle,
                                                         style = MaterialTheme.typography.bodyMedium,
-                                                        color = Color.White.copy(alpha = 0.84f),
+                                                        color = Color.White.copy(alpha = 0.80f),
                                                     )
                                                 }
                                             }
@@ -949,9 +930,9 @@ fun DetailScreen(
                                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
                                                     MuseArtworkImage(
-                                                        url = sim.imageUrl,
+                                                        url = upgradeHighResArtistUrl(sim.imageUrl),
                                                         contentDescription = sim.name,
-                                                        modifier = Modifier.size(84.dp),
+                                                        modifier = Modifier.size(88.dp),
                                                         shape = CircleShape,
                                                         iconSize = 28.dp,
                                                         fallbackIcon = Icons.Rounded.Person,
@@ -1574,8 +1555,8 @@ private fun ArtistTopTrackRow(
             MuseArtworkImage(
                 url = track.coverUrl,
                 contentDescription = track.title,
-                modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.size(52.dp),
+                shape = RoundedCornerShape(10.dp),
                 iconSize = 20.dp,
             )
             Spacer(Modifier.width(12.dp))
@@ -1622,6 +1603,14 @@ private fun ArtistTopTrackRow(
             }
         }
     }
+}
+
+private fun upgradeHighResArtistUrl(url: String?): String? {
+    val clean = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return clean
+        .replace("/250x250-", "/1000x1000-")
+        .replace("/500x500-", "/1000x1000-")
+        .replace("picture_medium", "picture_xl")
 }
 
 private fun formatCompactCount(count: Long): String = when {
