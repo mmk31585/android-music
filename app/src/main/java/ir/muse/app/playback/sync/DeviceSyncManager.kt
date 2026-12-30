@@ -458,6 +458,7 @@ class DeviceSyncManager(
     private var heartbeatJob: Job? = null
     private var stateBroadcastJob: Job? = null
     private var restPollJob: Job? = null
+    private var deviceRefreshJob: Job? = null
     private var messageClearJob: Job? = null
 
     private var rawDevices: List<ConnectedDeviceDto> = emptyList()
@@ -812,23 +813,26 @@ class DeviceSyncManager(
         }
         restPollJob = scope.launch {
             wsConnected.collectLatest { connected ->
-                var tick = 0
                 if (!connected) {
+                    // Fast command-only poll loop so Next/Seek/Pause from web apply in <1s on Vercel.
                     while (active) {
                         pollRemoteCommands()
-                        // Refresh devices + remote playback state every 9s while WS is down (Vercel serverless fallback).
-                        if (tick % 3 == 0) {
-                            refreshDevicesInternal(showLoading = false)
-                        }
-                        tick++
                         delay(REST_POLL_FALLBACK_INTERVAL_MS)
                     }
                 } else {
-                    // Safety-net low-frequency poll for serverless REST relay while WS is healthy.
+                    // Safety-net poll for serverless REST relay even if WS is open on another instance.
                     while (active) {
                         delay(REST_POLL_CONNECTED_INTERVAL_MS)
                         if (active) pollRemoteCommands()
                     }
+                }
+            }
+        }
+        deviceRefreshJob = scope.launch {
+            while (active) {
+                delay(DEVICE_REFRESH_INTERVAL_MS)
+                if (active && !wsConnected.value) {
+                    refreshDevicesInternal(showLoading = false)
                 }
             }
         }
@@ -843,7 +847,7 @@ class DeviceSyncManager(
                     if (!active || trackId == null) return@collect
                     val trackChanged = trackId != lastTrackId
                     val playChanged = st.isPlaying != lastPlaying
-                    val jumpedOrTick = kotlin.math.abs(st.positionMs - lastSentPosMs) >= 1_500L
+                    val jumpedOrTick = kotlin.math.abs(st.positionMs - lastSentPosMs) >= 800L
                     if (trackChanged || playChanged || jumpedOrTick) {
                         lastTrackId = trackId
                         lastPlaying = st.isPlaying
@@ -860,12 +864,14 @@ class DeviceSyncManager(
         heartbeatJob?.cancel()
         stateBroadcastJob?.cancel()
         restPollJob?.cancel()
+        deviceRefreshJob?.cancel()
         messageClearJob?.cancel()
         wsConnected.value = false
         connectJob = null
         heartbeatJob = null
         stateBroadcastJob = null
         restPollJob = null
+        deviceRefreshJob = null
         messageClearJob = null
         ws?.close(1000, "logout")
         ws = null
@@ -1047,6 +1053,7 @@ class DeviceSyncManager(
     }
 
     private suspend fun applyRemoteCommand(command: String, payload: JsonObject) {
+        var positionOverrideMs: Long? = null
         when (normalizeRemoteCommand(command)) {
             "PLAY" -> {
                 val trackId = payload["trackId"].asStringOrNull()
@@ -1065,7 +1072,11 @@ class DeviceSyncManager(
             "SEEK" -> {
                 val posMs = payload["positionMs"].asLongOrNull()
                     ?: payload["positionSeconds"].asLongOrNull()?.times(1000L)
-                if (posMs != null) playbackController.seekTo(posMs)
+                if (posMs != null) {
+                    val clamped = posMs.coerceAtLeast(0L)
+                    playbackController.seekTo(clamped)
+                    positionOverrideMs = clamped
+                }
             }
             "SET_VOLUME" -> {
                 val rawVol = payload["volume"].asFloatOrNull()
@@ -1097,7 +1108,7 @@ class DeviceSyncManager(
                 }
             }
         }
-        broadcastPlaybackState(playbackController.state.value)
+        broadcastPlaybackState(playbackController.state.value, positionOverrideMs = positionOverrideMs)
     }
 
     private suspend fun handleTransfer(
@@ -1206,7 +1217,7 @@ class DeviceSyncManager(
         socket.send(frame.toString())
     }
 
-    fun broadcastPlaybackState(state: PlaybackState) {
+    fun broadcastPlaybackState(state: PlaybackState, positionOverrideMs: Long? = null) {
         val track = state.currentTrack ?: return
         val repeatStr = repeatModeToWire(state.repeatMode)
         val shuffleModeStr = shuffleModeToWire(state.shuffleMode)
@@ -1222,7 +1233,7 @@ class DeviceSyncManager(
             put("artist", track.artistName)
             track.coverUrl?.let { put("coverUrl", it) }
             put("isPlaying", state.isPlaying)
-            put("positionMs", state.positionMs)
+            put("positionMs", (positionOverrideMs ?: state.positionMs).coerceAtLeast(0L))
             put("durationMs", state.durationMs)
             put("shuffle", state.shuffleMode != ShuffleMode.OFF)
             put("shuffleMode", shuffleModeStr)
@@ -1266,7 +1277,8 @@ class DeviceSyncManager(
         private const val KEY_CUSTOM_DEVICE_NAME = "custom_device_name"
         private const val KEY_DEVICE_ALIASES = "device_aliases"
         private const val HEARTBEAT_INTERVAL_MS = 20_000L
-        private const val REST_POLL_FALLBACK_INTERVAL_MS = 3_000L
-        private const val REST_POLL_CONNECTED_INTERVAL_MS = 60_000L
+        private const val REST_POLL_FALLBACK_INTERVAL_MS = 650L
+        private const val REST_POLL_CONNECTED_INTERVAL_MS = 10_000L
+        private const val DEVICE_REFRESH_INTERVAL_MS = 10_000L
     }
 }
