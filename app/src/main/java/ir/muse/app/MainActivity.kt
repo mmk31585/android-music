@@ -237,10 +237,12 @@ private fun MuseAppRoot(
         container.applyOfflineCacheLimitMb(offlineCacheLimitMb)
     }
     var showTour by remember { mutableStateOf(false) }
+    var downloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
     var updateDownloadedBytes by remember { mutableStateOf(0L) }
     var updateTotalBytes by remember { mutableStateOf(-1L) }
+    var updateSpeedBytesPerSec by remember { mutableStateOf(0L) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var downloadedApkFile by remember { mutableStateOf<java.io.File?>(null) }
     val context = LocalContext.current
@@ -470,10 +472,15 @@ private fun MuseAppRoot(
                                         )
                                         updateProgress?.let { progress ->
                                             val knownTotal = updateTotalBytes
+                                            val smoothProgress by androidx.compose.animation.core.animateFloatAsState(
+                                                targetValue = progress.coerceIn(0f, 1f),
+                                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+                                                label = "updateSmoothProgress",
+                                            )
                                             val pct = (progress * 100).toInt().coerceIn(0, 100)
                                             if (knownTotal > 0L) {
                                                 LinearProgressIndicator(
-                                                    progress = { progress },
+                                                    progress = { smoothProgress },
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(6.dp)
@@ -491,13 +498,17 @@ private fun MuseAppRoot(
                                                     trackColor = Surface1,
                                                 )
                                             }
+                                            val speedText = if (updateSpeedBytesPerSec > 10_000L) {
+                                                val mbps = String.format(java.util.Locale.US, "%.1f", updateSpeedBytesPerSec / (1024.0 * 1024.0))
+                                                " • $mbps MB/s"
+                                            } else ""
                                             val sizeText = if (knownTotal > 0L) {
                                                 val dlMb = String.format(java.util.Locale.US, "%.1f", updateDownloadedBytes / (1024.0 * 1024.0))
                                                 val totMb = String.format(java.util.Locale.US, "%.1f", knownTotal / (1024.0 * 1024.0))
-                                                " ($pct٪ • $dlMb / $totMb MB)"
+                                                " ($pct٪ • $dlMb / $totMb MB$speedText)"
                                             } else if (updateDownloadedBytes > 0L) {
                                                 val dlMb = String.format(java.util.Locale.US, "%.1f", updateDownloadedBytes / (1024.0 * 1024.0))
-                                                " ($dlMb MB)"
+                                                " ($dlMb MB$speedText)"
                                             } else {
                                                 ""
                                             }
@@ -547,7 +558,11 @@ private fun MuseAppRoot(
                                             updateProgress = 0f
                                             updateDownloadedBytes = 0L
                                             updateTotalBytes = update.expectedSizeBytes
-                                            appScope.launch {
+                                            updateSpeedBytesPerSec = 0L
+                                            downloadJob?.cancel()
+                                            downloadJob = appScope.launch {
+                                                var lastBytes = 0L
+                                                var lastSpeedTs = System.currentTimeMillis()
                                                 runCatching {
                                                     val apk = AppUpdater.downloadApk(
                                                         context = context,
@@ -556,11 +571,19 @@ private fun MuseAppRoot(
                                                         onBytesProgress = { dl, tot ->
                                                             updateDownloadedBytes = dl
                                                             updateTotalBytes = tot
+                                                            val now = System.currentTimeMillis()
+                                                            val dt = now - lastSpeedTs
+                                                            if (dt >= 400L && dl >= lastBytes) {
+                                                                updateSpeedBytesPerSec = ((dl - lastBytes) * 1000L) / dt
+                                                                lastBytes = dl
+                                                                lastSpeedTs = now
+                                                            }
                                                         },
                                                     )
                                                     downloadedApkFile = apk
                                                     val launched = AppUpdater.installApk(context, apk)
                                                     updateProgress = null
+                                                    updateSpeedBytesPerSec = 0L
                                                     if (launched) {
                                                         downloadedApkFile = null
                                                         availableUpdate = null
@@ -569,6 +592,7 @@ private fun MuseAppRoot(
                                                     }
                                                 }.onFailure {
                                                     updateProgress = null
+                                                    updateSpeedBytesPerSec = 0L
                                                     updateError = it.message ?: "خطا در دانلود نسخه جدید. لطفاً اتصال اینترنت را بررسی کنید."
                                                 }
                                             }

@@ -6,6 +6,8 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import ir.muse.app.BuildConfig
@@ -229,14 +231,22 @@ object AppUpdater {
 
                     var downloaded = if (isResumed) existingBytes else 0L
                     var lastReportMs = 0L
-                    var lastPercent = -1
+                    val mainHandler = Handler(Looper.getMainLooper())
 
-                    withContext(Dispatchers.Main) {
-                        onBytesProgress?.invoke(downloaded, total)
-                        if (total > 0L) {
-                            onProgress((downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                    // Non-blocking UI progress dispatch so the IO read loop never stalls waiting on Main.
+                    fun dispatchProgress(dl: Long, tot: Long, force: Boolean = false) {
+                        val nowMs = System.currentTimeMillis()
+                        if (!force && nowMs - lastReportMs < 50L) return
+                        lastReportMs = nowMs
+                        mainHandler.post {
+                            onBytesProgress?.invoke(dl, tot)
+                            if (tot > 0L) {
+                                onProgress((dl.toFloat() / tot.toFloat()).coerceIn(0f, 1f))
+                            }
                         }
                     }
+
+                    dispatchProgress(downloaded, total, force = true)
 
                     body.byteStream().use { input ->
                         BufferedOutputStream(FileOutputStream(partFile, isResumed), IO_BUFFER_BYTES).use { output ->
@@ -247,29 +257,12 @@ object AppUpdater {
                                 if (read <= 0) break
                                 output.write(buffer, 0, read)
                                 downloaded += read
-
-                                val nowMs = System.currentTimeMillis()
-                                if (total > 0L) {
-                                    val fraction = (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                    val percent = (fraction * 100).toInt()
-                                    if (percent != lastPercent && (nowMs - lastReportMs >= 80L || percent == 100)) {
-                                        lastPercent = percent
-                                        lastReportMs = nowMs
-                                        withContext(Dispatchers.Main) {
-                                            onBytesProgress?.invoke(downloaded, total)
-                                            onProgress(fraction)
-                                        }
-                                    }
-                                } else if (nowMs - lastReportMs >= 200L) {
-                                    lastReportMs = nowMs
-                                    withContext(Dispatchers.Main) {
-                                        onBytesProgress?.invoke(downloaded, -1L)
-                                    }
-                                }
+                                dispatchProgress(downloaded, total, force = false)
                             }
                             output.flush()
                         }
                     }
+                    dispatchProgress(downloaded, total, force = true)
 
                     if (total > 0L && downloaded < total) {
                         throw IOException("دانلود ناقص بود ($downloaded از $total بایت)")
