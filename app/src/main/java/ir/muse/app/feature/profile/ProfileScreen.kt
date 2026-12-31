@@ -159,6 +159,9 @@ fun ProfileScreen(
     val isRtl = userPreferences?.isRtl?.collectAsState(initial = true)?.value ?: true
     val audioQuality = userPreferences?.audioQuality?.collectAsState(initial = "auto")?.value ?: "auto"
     val accentName = userPreferences?.accentColor?.collectAsState(initial = "turquoise")?.value ?: "turquoise"
+    val offlineCacheLimitMb = userPreferences?.offlineCacheLimitMb?.collectAsState(
+        initial = UserPreferencesStore.DEFAULT_OFFLINE_CACHE_LIMIT_MB,
+    )?.value ?: UserPreferencesStore.DEFAULT_OFFLINE_CACHE_LIMIT_MB
     var overlayEnabled by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var checkingUpdate by remember { mutableStateOf(false) }
     var updateCheckMessage by remember { mutableStateOf<String?>(null) }
@@ -599,8 +602,9 @@ fun ProfileScreen(
         ) {
             Column {
                 Text("حافظه موقت صدا (آفلاین)", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
+                val limitLabel = if (offlineCacheLimitMb <= 0) "نامحدود" else "$offlineCacheLimitMb مگابایت"
                 Text(
-                    String.format("%.1f مگابایت از ۲۵۰ مگابایت", audioCacheMb),
+                    String.format(java.util.Locale.US, "%.1f مگابایت از %s", audioCacheMb, limitLabel),
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                 )
@@ -626,7 +630,7 @@ fun ProfileScreen(
             Column {
                 Text("حافظه موقت شبکه و تصاویر", style = MaterialTheme.typography.bodyLarge, color = colorScheme.onBackground)
                 Text(
-                    String.format("%.1f مگابایت", httpCacheMb),
+                    String.format(java.util.Locale.US, "%.1f مگابایت", httpCacheMb),
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                 )
