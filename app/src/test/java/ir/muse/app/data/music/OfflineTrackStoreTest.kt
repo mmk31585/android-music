@@ -115,7 +115,8 @@ class OfflineTrackStoreTest {
         store.recordPlayed(Track(id = "t1", title = "One"))
         store.recordPlayed(Track(id = "t2", title = "Two"))
 
-        assertEquals(250L * 1024L * 1024L, OfflineTrackStore.MAX_CACHE_BYTES)
+        assertEquals(1024L * 1024L * 1024L, OfflineTrackStore.MAX_CACHE_BYTES)
+        assertEquals(500, OfflineTrackStore.MAX_ENTRIES)
         assertEquals(6L * 1024L * 1024L, store.getTotalCachedBytes())
 
         assertFalse(store.removeTrack("   "))

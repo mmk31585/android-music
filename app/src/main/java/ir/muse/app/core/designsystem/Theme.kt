@@ -25,6 +25,7 @@ data class AccentOption(
 
 val MuseAccentOptions: List<AccentOption> = listOf(
     AccentOption("turquoise", "فیروزه‌ای", Turquoise),
+    AccentOption("lavender", "اسطوخودوس", Color(0xFFB69CFF)),
     AccentOption("auto", "زمان روز", Color(0xFFFFA84D)),
     AccentOption("amber", "کهربایی", SaffronAmber),
     AccentOption("violet", "بنفش", Color(0xFFA78BFA)),
@@ -56,6 +57,7 @@ fun accentColorForName(
     hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
 ): Color = when (name) {
     "auto" -> timeOfDayAccentColor(hour)
+    "lavender" -> Color(0xFFB69CFF)
     "amber" -> SaffronAmber
     "violet" -> Color(0xFFA78BFA)
     "coral" -> Color(0xFFFB7185)
