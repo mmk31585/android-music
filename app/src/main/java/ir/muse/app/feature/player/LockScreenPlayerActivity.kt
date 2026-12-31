@@ -172,9 +172,25 @@ class LockScreenPlayerActivity : ComponentActivity() {
                     onRequestUnlock = {
                         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && keyguard != null) {
-                            keyguard.requestDismissKeyguard(this, null)
+                            keyguard.requestDismissKeyguard(
+                                this,
+                                object : KeyguardManager.KeyguardDismissCallback() {
+                                    override fun onDismissSucceeded() {
+                                        finish()
+                                    }
+
+                                    override fun onDismissCancelled() {
+                                        finish()
+                                    }
+
+                                    override fun onDismissError() {
+                                        finish()
+                                    }
+                                },
+                            )
+                        } else {
+                            finish()
                         }
-                        finish()
                     },
                 )
             }

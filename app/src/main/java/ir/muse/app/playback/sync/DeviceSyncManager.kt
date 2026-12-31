@@ -462,6 +462,7 @@ class DeviceSyncManager(
     private var messageClearJob: Job? = null
     @Volatile private var lastDeviceListFailureAtMs = 0L
     @Volatile private var deviceListBackoffMs = 0L
+    @Volatile private var lastCommandAtMs = 0L
 
     private var rawDevices: List<ConnectedDeviceDto> = emptyList()
     private val deviceAliases: MutableMap<String, String> = loadAliases()
@@ -824,10 +825,18 @@ class DeviceSyncManager(
         restPollJob = scope.launch {
             wsConnected.collectLatest { connected ->
                 if (!connected) {
-                    // Fast command-only poll loop so Next/Seek/Pause from web apply in <1s on Vercel.
+                    // Adaptive command-only poll loop: 650ms while playing or within 30s of the last
+                    // command for instant remote feel, backing off to 4.5s when paused/idle.
                     while (active) {
                         pollRemoteCommands()
-                        delay(REST_POLL_FALLBACK_INTERVAL_MS)
+                        val isPlaying = playbackController.state.value.isPlaying
+                        val recentCommand = (System.currentTimeMillis() - lastCommandAtMs) < COMMAND_ACTIVE_WINDOW_MS
+                        val intervalMs = if (isPlaying || recentCommand) {
+                            REST_POLL_ACTIVE_INTERVAL_MS
+                        } else {
+                            REST_POLL_IDLE_INTERVAL_MS
+                        }
+                        delay(intervalMs)
                     }
                 } else {
                     // Safety-net poll for serverless REST relay even if WS is open on another instance.
@@ -894,6 +903,9 @@ class DeviceSyncManager(
             throw e
         } catch (_: Throwable) {
             return
+        }
+        if (cmds.isNotEmpty()) {
+            lastCommandAtMs = System.currentTimeMillis()
         }
         cmds.forEach { cmd ->
             val normalized = normalizeRemoteCommand(cmd.command)
@@ -1022,6 +1034,7 @@ class DeviceSyncManager(
                     val targetId = payload["targetDeviceId"].asStringOrNull()
                     if (!targetId.isNullOrBlank() && !isForThisDevice(targetId)) return
                     val command = payload["command"].asStringOrNull()?.let(::normalizeRemoteCommand) ?: return
+                    lastCommandAtMs = System.currentTimeMillis()
                     Log.i(TAG, "Received command=$command target=$targetId")
                     scope.launch(Dispatchers.Main.immediate) {
                         applyRemoteCommand(command, payload)
@@ -1038,6 +1051,7 @@ class DeviceSyncManager(
                     val targetId = payload["targetDeviceId"].asStringOrNull() ?: return
                     Log.i(TAG, "Received transfer target=$targetId (local=$deviceId session=$sessionDeviceId)")
                     if (!isForThisDevice(targetId)) return
+                    lastCommandAtMs = System.currentTimeMillis()
                     val transferId = payload["transferId"].asStringOrNull()
                     val sourceId = payload["sourceDeviceId"].asStringOrNull()
                     val snap = payload["snapshot"] as? JsonObject
@@ -1287,7 +1301,9 @@ class DeviceSyncManager(
         private const val KEY_CUSTOM_DEVICE_NAME = "custom_device_name"
         private const val KEY_DEVICE_ALIASES = "device_aliases"
         private const val HEARTBEAT_INTERVAL_MS = 20_000L
-        private const val REST_POLL_FALLBACK_INTERVAL_MS = 2_500L
+        private const val REST_POLL_ACTIVE_INTERVAL_MS = 650L
+        private const val REST_POLL_IDLE_INTERVAL_MS = 4_500L
+        private const val COMMAND_ACTIVE_WINDOW_MS = 30_000L
         private const val REST_POLL_CONNECTED_INTERVAL_MS = 10_000L
         private const val DEVICE_REFRESH_INTERVAL_MS = 10_000L
     }

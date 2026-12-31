@@ -2201,17 +2201,22 @@ fun FullscreenPlayerScreen(
                     },
                 )
             }
+            val lyricsCanOpen = !lyricsLoading && (hasLyrics || lyricsError != null)
             PlayerQuickActionButton(
                 icon = Icons.Rounded.Lyrics,
-                contentDescription = if (hasLyrics) "متن آهنگ" else "متن این آهنگ در دسترس نیست",
+                contentDescription = when {
+                    hasLyrics -> "متن آهنگ"
+                    lyricsError != null -> "خطا در دریافت متن آهنگ؛ برای تلاش مجدد لمس کنید"
+                    else -> "متن این آهنگ در دسترس نیست"
+                },
                 tint = when {
-                    !lyricsLoading && !hasLyrics -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    !lyricsLoading && !hasLyrics && lyricsError == null -> colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                     activeTab == PlayerTab.LYRICS -> accent
                     else -> colorScheme.onSurfaceVariant
                 },
-                active = activeTab == PlayerTab.LYRICS && hasLyrics,
+                active = activeTab == PlayerTab.LYRICS && (hasLyrics || lyricsError != null),
                 accent = accent,
-                enabled = !lyricsLoading && hasLyrics,
+                enabled = lyricsCanOpen,
                 onClick = { activeTab = if (activeTab == PlayerTab.LYRICS) PlayerTab.ARTWORK else PlayerTab.LYRICS },
             )
             PlayerQuickActionButton(

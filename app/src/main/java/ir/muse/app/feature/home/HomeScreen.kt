@@ -910,56 +910,6 @@ fun HomeScreen(
                 }
             }
 
-            // Suggested Artists shelf so users can jump straight into Artist Profiles
-            if (onOpenArtist != null) {
-                val suggestedArtists = (
-                    data.discoverWeekly + data.popular + data.newReleases
-                )
-                    .filter { it.artistId.isNotBlank() && it.artistName.isNotBlank() }
-                    .distinctBy { it.artistId }
-                    .take(12)
-                if (suggestedArtists.isNotEmpty()) {
-                    item(key = "home_suggested_artists") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            MuseSectionHeader(title = "هنرمندان پیشنهادی")
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                items(suggestedArtists, key = { "sug_ar_${it.artistId}" }) { item ->
-                                    Column(
-                                        modifier = Modifier
-                                            .width(92.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { onOpenArtist(item.artistId) }
-                                            .padding(vertical = 4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        MuseArtworkImage(
-                                            url = item.coverUrl,
-                                            contentDescription = item.artistName,
-                                            modifier = Modifier.size(84.dp),
-                                            shape = CircleShape,
-                                            iconSize = 28.dp,
-                                            fallbackIcon = Icons.Rounded.Person,
-                                            fallbackLabel = item.artistName,
-                                        )
-                                        Text(
-                                            text = item.artistName,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
             // Enriched backend recommendation shelves (titleFa, reasonCode, taste_breaker)
             val extraSections = data.sections.filter { sec ->
                 sec.items.isNotEmpty() &&

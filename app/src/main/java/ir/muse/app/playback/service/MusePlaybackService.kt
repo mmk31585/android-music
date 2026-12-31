@@ -33,6 +33,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import ir.muse.app.MainActivity
 import ir.muse.app.MuseApplication
+import ir.muse.app.domain.model.ShuffleMode
 import ir.muse.app.domain.model.Track
 import ir.muse.app.feature.player.LockScreenPlayerActivity
 import android.graphics.Bitmap
@@ -48,6 +49,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -357,6 +360,14 @@ class MusePlaybackService : MediaSessionService() {
                 updateCustomButtons(session)
             }
         }
+        serviceScope.launch {
+            app.container.playbackController.state
+                .map { it.shuffleMode }
+                .distinctUntilChanged()
+                .collect {
+                    updateCustomButtons(session)
+                }
+        }
         runCatching {
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -379,10 +390,12 @@ class MusePlaybackService : MediaSessionService() {
             .setSessionCommand(SessionCommand(ACTION_TOGGLE_LIKE, Bundle.EMPTY))
             .build()
 
+        val shuffleMode = app.container.playbackController.state.value.shuffleMode
+        val isShuffling = shuffleMode != ShuffleMode.OFF
         val shuffleButton = CommandButton.Builder(
-            if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF,
+            if (isShuffling) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF,
         )
-            .setDisplayName(if (player.shuffleModeEnabled) "پخش تصادفی روشن" else "پخش تصادفی خاموش")
+            .setDisplayName(if (isShuffling) "پخش تصادفی روشن" else "پخش تصادفی خاموش")
             .setSessionCommand(SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
             .build()
 

@@ -362,9 +362,11 @@ class PlaybackController(
         future.addListener(
             {
                 runCatching { future.get() }.onSuccess { mc ->
-                    controller = mc
-                    mc.addListener(playerListener)
-                    syncFromController(mc)
+                    if (controller == null) {
+                        controller = mc
+                        mc.addListener(playerListener)
+                        syncFromController(mc)
+                    }
                 }.onFailure { err ->
                     Log.e("MusePlayback", "Failed to bind MediaController: ${err.message}")
                     controllerFuture = null
@@ -712,13 +714,6 @@ class PlaybackController(
         } else if (mode == ShuffleMode.SIMILAR || mode == ShuffleMode.CATALOG) {
             val current = _state.value.currentTrack ?: return
             expandQueueForMode(seedTrack = current, mode = mode, playNextIfIdle = true)
-        } else if (mc.shuffleModeEnabled && mc.mediaItemCount > 1) {
-            // Pick a fresh random index other than the current track
-            val currentIdx = mc.currentMediaItemIndex
-            val candidates = (0 until mc.mediaItemCount).filter { it != currentIdx }
-            val nextIdx = candidates.randomOrNull() ?: return
-            mc.seekToDefaultPosition(nextIdx)
-            mc.play()
         }
     }
 
