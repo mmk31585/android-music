@@ -98,14 +98,18 @@ private data class BrowseCategory(
 )
 
 private val browseCategories = listOf(
-    BrowseCategory("پاپ فارسی", "پاپ", "pop", Color(0xFF0F766E), Icons.Rounded.MusicNote),
+    BrowseCategory("پاپ فارسی", "پاپ فارسی", "persian-pop", Color(0xFF0F766E), Icons.Rounded.MusicNote),
     BrowseCategory("سنتی و اصیل", "سنتی", "traditional", Color(0xFFB45309), Icons.Rounded.AutoAwesome),
     BrowseCategory("رپ و هیپ‌هاپ", "رپ", "hip-hop", Color(0xFF6D28D9), Icons.Rounded.GraphicEq),
-    BrowseCategory("بی‌کلام", "بی‌کلام", "instrumental", Color(0xFF0369A1), Icons.Rounded.Piano),
+    BrowseCategory("آرام و لو-فای", "آرام", "lofi", Color(0xFF334155), Icons.Rounded.Nightlight),
     BrowseCategory("راک و آلترناتیو", "راک", "rock", Color(0xFFBE123C), Icons.Rounded.Headphones),
+    BrowseCategory("ایندی و آلترناتیو", "ایندی", "indie", Color(0xFF9333EA), Icons.Rounded.Album),
     BrowseCategory("الکترونیک", "الکترونیک", "electronic", Color(0xFF1D4ED8), Icons.Rounded.GraphicEq),
-    BrowseCategory("آرام و شبانه", "آرام", "ambient", Color(0xFF334155), Icons.Rounded.Nightlight),
-    BrowseCategory("کلاسیک و جاز", "جاز", "jazz", Color(0xFF4338CA), Icons.Rounded.Album),
+    BrowseCategory("بی‌کلام و کلاسیک", "بی‌کلام", "instrumental", Color(0xFF0369A1), Icons.Rounded.Piano),
+    BrowseCategory("محلی و تلفیقی", "محلی", "folk", Color(0xFF92400E), Icons.Rounded.AutoAwesome),
+    BrowseCategory("جاز و بلوز", "جاز", "jazz", Color(0xFF4338CA), Icons.Rounded.Album),
+    BrowseCategory("آر اند بی و سول", "سول", "rnb", Color(0xFF9D174D), Icons.Rounded.Headphones),
+    BrowseCategory("پاپ بین‌المللی", "pop", "pop", Color(0xFF0E7490), Icons.Rounded.MusicNote),
 )
 
 private enum class SearchContentState {
