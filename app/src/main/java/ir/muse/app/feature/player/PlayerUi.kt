@@ -960,6 +960,12 @@ fun FullscreenPlayerScreen(
                         },
                     )
                 }
+                val outputRoute = rememberAudioOutputRoute()
+                AudioOutputBadge(
+                    route = outputRoute,
+                    accent = accent,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
             if (!isGuest && deviceSyncManager != null && hasOnlineOtherDevice) {
                 IconButton(

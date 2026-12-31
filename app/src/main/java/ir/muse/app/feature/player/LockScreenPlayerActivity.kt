@@ -164,7 +164,8 @@ class LockScreenPlayerActivity : ComponentActivity() {
 
         setContent {
             val isRtl by container.userPreferences.isRtl.collectAsState(initial = true)
-            MuseTheme(isRtl = isRtl) {
+            val accentName by container.userPreferences.accentColor.collectAsState(initial = "turquoise")
+            MuseTheme(isRtl = isRtl, accentName = accentName) {
                 LockScreenPlayerScreen(
                     container = container,
                     onClose = { finish() },
@@ -397,6 +398,13 @@ private fun LockScreenPlayerScreen(
                     )
                 }
             }
+
+            val outputRoute = rememberAudioOutputRoute()
+            AudioOutputBadge(
+                route = outputRoute,
+                accent = accent,
+                modifier = Modifier.padding(top = 6.dp),
+            )
 
             // One UI Lock Screen Clock + Date
             Text(
