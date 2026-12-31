@@ -35,7 +35,14 @@ import ir.muse.app.MainActivity
 import ir.muse.app.MuseApplication
 import ir.muse.app.domain.model.Track
 import ir.muse.app.feature.player.LockScreenPlayerActivity
+import android.graphics.Bitmap
+import android.net.Uri
 import android.util.Log
+import androidx.media3.common.util.BitmapLoader
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.session.CacheBitmapLoader
+import com.google.common.util.concurrent.MoreExecutors
+import java.util.Collections
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -279,8 +286,46 @@ class MusePlaybackService : MediaSessionService() {
             }
         }
 
+        val failedArtworkUris: MutableSet<String> = Collections.synchronizedSet(
+            Collections.newSetFromMap(
+                object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean {
+                        return size > 200
+                    }
+                },
+            ),
+        )
+        val rawBitmapLoader = DataSourceBitmapLoader(this@MusePlaybackService)
+        val cachedBitmapLoader = CacheBitmapLoader(
+            object : BitmapLoader {
+                override fun supportsMimeType(mimeType: String): Boolean =
+                    rawBitmapLoader.supportsMimeType(mimeType)
+
+                override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
+                    rawBitmapLoader.decodeBitmap(data)
+
+                override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+                    val key = uri.toString()
+                    if (failedArtworkUris.contains(key)) {
+                        return Futures.immediateFailedFuture(IllegalStateException("Cached 404/failed artwork"))
+                    }
+                    val future = rawBitmapLoader.loadBitmap(uri)
+                    future.addListener(
+                        {
+                            runCatching { future.get() }.onFailure {
+                                failedArtworkUris.add(key)
+                            }
+                        },
+                        MoreExecutors.directExecutor(),
+                    )
+                    return future
+                }
+            },
+        )
+
         val session = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityIntent)
+            .setBitmapLoader(cachedBitmapLoader)
             .setCallback(callback)
             .build()
         mediaSession = session
