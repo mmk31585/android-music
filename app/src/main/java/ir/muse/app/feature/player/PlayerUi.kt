@@ -3,8 +3,12 @@ package ir.muse.app.feature.player
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -814,6 +818,17 @@ fun FullscreenPlayerScreen(
         )
     }
 
+    val auraTransition = rememberInfiniteTransition(label = "player_aura_drift")
+    val auraDrift by auraTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
+        ),
+        label = "aura_drift",
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -824,16 +839,26 @@ fun FullscreenPlayerScreen(
             }
             .drawBehind {
                 drawRect(colorScheme.background)
-                // Soft cover-derived radial aura centered behind artwork
+                // Multi-stop slow-breathing ambient backdrop derived from cover art
                 drawRect(
                     Brush.radialGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.40f),
+                            accent.copy(alpha = 0.42f),
                             accent.copy(alpha = 0.14f),
                             Color.Transparent,
                         ),
-                        center = Offset(size.width * 0.5f, size.height * 0.30f),
-                        radius = size.width * 0.95f,
+                        center = Offset(size.width * (0.42f + 0.16f * auraDrift), size.height * (0.26f + 0.06f * auraDrift)),
+                        radius = size.maxDimension * 0.72f,
+                    ),
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            colorScheme.primary.copy(alpha = 0.18f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * (0.68f - 0.22f * auraDrift), size.height * 0.58f),
+                        radius = size.maxDimension * 0.55f,
                     ),
                 )
                 // Smooth vertical vignette for crisp text & control contrast
@@ -1912,6 +1937,8 @@ fun FullscreenPlayerScreen(
                     val rng = java.util.Random(track.id.hashCode().toLong())
                     FloatArray(44) { 0.24f + rng.nextFloat() * 0.76f }
                 }
+                val scrubHaptics = LocalHapticFeedback.current
+                var lastScrubBucket by remember { androidx.compose.runtime.mutableIntStateOf(-1) }
                 // Overlay seek-time bubble floats ABOVE the scrubber without shifting layout.
                 BoxWithConstraints(
                     modifier = Modifier
@@ -1921,6 +1948,7 @@ fun FullscreenPlayerScreen(
                             detectTapGestures { offset ->
                                 val frac = (offset.x / size.width).coerceIn(0f, 1f)
                                 dragProgress = frac
+                                MuseHaptics.tick(scrubHaptics)
                                 if (state.durationMs > 0L) {
                                     controller.seekTo((frac * state.durationMs).toLong())
                                 }
@@ -1931,17 +1959,28 @@ fun FullscreenPlayerScreen(
                                 onDragStart = { offset ->
                                     isDragging = true
                                     dragProgress = (offset.x / size.width).coerceIn(0f, 1f)
+                                    lastScrubBucket = (dragProgress * 20).toInt()
+                                    MuseHaptics.tick(scrubHaptics)
                                 },
                                 onDragEnd = {
                                     if (state.durationMs > 0L) {
                                         controller.seekTo((dragProgress * state.durationMs).toLong())
                                     }
+                                    lastScrubBucket = -1
                                     isDragging = false
                                 },
-                                onDragCancel = { isDragging = false },
+                                onDragCancel = {
+                                    lastScrubBucket = -1
+                                    isDragging = false
+                                },
                                 onHorizontalDrag = { change, _ ->
                                     change.consume()
                                     dragProgress = (change.position.x / size.width).coerceIn(0f, 1f)
+                                    val bucket = (dragProgress * 20).toInt()
+                                    if (bucket != lastScrubBucket) {
+                                        lastScrubBucket = bucket
+                                        MuseHaptics.tick(scrubHaptics)
+                                    }
                                 },
                             )
                         },

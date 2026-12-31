@@ -1,5 +1,8 @@
 package ir.muse.app.feature.search
 
+import androidx.compose.ui.platform.LocalHapticFeedback
+import ir.muse.app.core.designsystem.MuseHaptics
+import ir.muse.app.core.designsystem.bounceClick
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -492,6 +495,7 @@ fun SearchScreen(
                         }
 
                         items(browseCategories.chunked(2), key = { row -> row.joinToString { it.title } }) { pair ->
+                            val catHaptics = LocalHapticFeedback.current
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -502,31 +506,44 @@ fun SearchScreen(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(78.dp)
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .background(cat.bgColor.copy(alpha = 0.24f))
-                                            .border(1.dp, cat.bgColor.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                                            .height(68.dp)
+                                            .bounceClick(pressedScale = 0.95f)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                                             .clickable {
+                                                MuseHaptics.tick(catHaptics)
                                                 viewModel.selectGenre(cat.title, cat.genreSlug, cat.query, isOnline)
-                                            }
-                                            .padding(14.dp),
+                                            },
                                     ) {
+                                        // Subtle accent stripe on the start edge (cleaner Material 3 look)
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .width(4.dp)
+                                                .height(34.dp)
+                                                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                                                .background(cat.bgColor),
+                                        )
                                         Text(
                                             text = cat.title,
                                             style = MaterialTheme.typography.titleSmall,
-                                            color = Color.White,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.align(Alignment.TopStart),
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .padding(start = 16.dp, end = 44.dp),
                                         )
                                         Icon(
                                             imageVector = cat.icon,
                                             contentDescription = null,
-                                            tint = Color.White.copy(alpha = 0.45f),
+                                            tint = cat.bgColor.copy(alpha = 0.80f),
                                             modifier = Modifier
-                                                .size(30.dp)
-                                                .align(Alignment.BottomEnd),
+                                                .align(Alignment.CenterEnd)
+                                                .padding(end = 12.dp)
+                                                .size(24.dp),
                                         )
                                     }
                                 }
