@@ -157,6 +157,8 @@ private fun defaultSectionTitleFa(section: HomeFeedSection): String {
     return when {
         section.id.equals("from_your_artists", ignoreCase = true) -> "بیشتر از هنرمندان محبوب تو"
         section.id.equals("your_genres", ignoreCase = true) -> "محبوب در سبک‌های مورد علاقه‌ات"
+        section.id.equals("hidden_gems", ignoreCase = true) ||
+            section.reasonCode.equals("discovery_unplayed", ignoreCase = true) -> "کشف‌های کمتر شنیده‌شده"
         section.id.equals("trending", ignoreCase = true) -> "داغ و پرشنیده"
         section.tasteBreaker -> "خارج از سلیقه معمول"
         else -> section.title
