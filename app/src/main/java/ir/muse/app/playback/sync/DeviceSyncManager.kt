@@ -460,6 +460,8 @@ class DeviceSyncManager(
     private var restPollJob: Job? = null
     private var deviceRefreshJob: Job? = null
     private var messageClearJob: Job? = null
+    @Volatile private var lastDeviceListFailureAtMs = 0L
+    @Volatile private var deviceListBackoffMs = 0L
 
     private var rawDevices: List<ConnectedDeviceDto> = emptyList()
     private val deviceAliases: MutableMap<String, String> = loadAliases()
@@ -542,6 +544,10 @@ class DeviceSyncManager(
     }
 
     private suspend fun refreshDevicesInternal(showLoading: Boolean) {
+        if (!showLoading && deviceListBackoffMs > 0L) {
+            val elapsed = System.currentTimeMillis() - lastDeviceListFailureAtMs
+            if (elapsed in 0L until deviceListBackoffMs) return
+        }
         if (showLoading) _isLoadingDevices.value = true
         try {
             val stateResult = runCatching { api.getPlaybackState().data }
@@ -558,12 +564,16 @@ class DeviceSyncManager(
             } else {
                 rawDevices = listResult.data?.devices.orEmpty()
                 _devicesError.value = null
+                deviceListBackoffMs = 0L
+                lastDeviceListFailureAtMs = 0L
             }
             rebuildDevicesList()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            Log.w(TAG, "listDevices failed: ${e.message}")
+            lastDeviceListFailureAtMs = System.currentTimeMillis()
+            deviceListBackoffMs = if (deviceListBackoffMs <= 0L) 15_000L else (deviceListBackoffMs * 2).coerceAtMost(60_000L)
+            Log.w(TAG, "listDevices failed (next retry in ${deviceListBackoffMs / 1000}s): ${e.message}")
             _devicesError.value = "دریافت فهرست دستگاه‌ها ناموفق بود. اتصال اینترنت را بررسی کنید."
             rebuildDevicesList()
         } finally {

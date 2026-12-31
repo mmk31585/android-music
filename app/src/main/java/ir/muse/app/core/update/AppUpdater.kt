@@ -42,12 +42,13 @@ object AppUpdater {
     private const val LATEST_RELEASE_URL =
         "https://api.github.com/repos/mmk31585/android-music/releases/latest"
     private const val MAX_DOWNLOAD_ATTEMPTS = 3
-    private const val IO_BUFFER_BYTES = 64 * 1024
+    private const val IO_BUFFER_BYTES = 128 * 1024
 
     private val json = Json { ignoreUnknownKeys = true }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .connectionPool(okhttp3.ConnectionPool(4, 2, TimeUnit.MINUTES))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
