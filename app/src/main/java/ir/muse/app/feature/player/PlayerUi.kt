@@ -159,6 +159,8 @@ import ir.muse.app.core.designsystem.DangerSubtle
 import ir.muse.app.core.designsystem.isPersianText
 import ir.muse.app.core.designsystem.lyricsStyleFor
 import ir.muse.app.core.designsystem.MuseArtworkImage
+import ir.muse.app.core.designsystem.MuseHaptics
+import ir.muse.app.core.designsystem.bounceClick
 import ir.muse.app.core.designsystem.MusePlaylistCover
 import ir.muse.app.core.designsystem.MuseTrackRow
 import ir.muse.app.core.designsystem.SaffronAmber
@@ -293,26 +295,46 @@ fun MiniPlayerBar(
     val accent = rememberTrackAccentColor(track.coverUrl, MaterialTheme.colorScheme.primary)
     val onAccent = contrastOnColor(accent)
     val dragX = remember { Animatable(0f) }
+    val dragY = remember { Animatable(0f) }
+    val miniHaptics = LocalHapticFeedback.current
     val coroutineScope = androidx.compose.runtime.rememberCoroutineScope()
+    val smoothProgress by animateFloatAsState(
+        targetValue = state.progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "mini_progress_smooth",
+    )
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .graphicsLayer {
                 translationX = dragX.value * 0.35f
+                translationY = dragY.value * 0.45f
             }
             .shadow(8.dp, RoundedCornerShape(26.dp))
             .clip(RoundedCornerShape(26.dp))
             .background(colorScheme.surfaceContainerHigh)
             .pointerInput(Unit) {
-                var totalDragY = 0f
                 detectVerticalDragGestures(
-                    onDragStart = { totalDragY = 0f },
                     onVerticalDrag = { _, dragAmount ->
-                        totalDragY += dragAmount
+                        coroutineScope.launch {
+                            dragY.snapTo((dragY.value + dragAmount).coerceIn(-120f, 16f))
+                        }
                     },
                     onDragEnd = {
-                        if (totalDragY < -55f) onExpand()
+                        val dy = dragY.value
+                        coroutineScope.launch {
+                            if (dy < -55f) {
+                                MuseHaptics.tick(miniHaptics)
+                                onExpand()
+                            }
+                            dragY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
+                        }
+                    },
+                    onDragCancel = {
+                        coroutineScope.launch {
+                            dragY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
+                        }
                     },
                 )
             }
@@ -327,8 +349,14 @@ fun MiniPlayerBar(
                         val dx = dragX.value
                         coroutineScope.launch {
                             when {
-                                dx < -85f -> onNext()
-                                dx > 85f -> onPrevious()
+                                dx < -85f -> {
+                                    MuseHaptics.tick(miniHaptics)
+                                    onNext()
+                                }
+                                dx > 85f -> {
+                                    MuseHaptics.tick(miniHaptics)
+                                    onPrevious()
+                                }
                             }
                             dragX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
                         }
@@ -389,7 +417,13 @@ fun MiniPlayerBar(
                             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
                             label = "miniLikeScale",
                         )
-                        IconButton(onClick = onToggleLike, modifier = Modifier.size(48.dp)) {
+                        IconButton(
+                            onClick = {
+                                MuseHaptics.confirm(miniHaptics)
+                                onToggleLike()
+                            },
+                            modifier = Modifier.size(48.dp),
+                        ) {
                             Icon(
                                 imageVector = if (resolvedLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = if (resolvedLiked) "حذف لایک" else "لایک",
@@ -406,8 +440,12 @@ fun MiniPlayerBar(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .bounceClick(pressedScale = 0.90f)
                             .clip(CircleShape)
-                            .clickable(onClick = onTogglePlay),
+                            .clickable {
+                                MuseHaptics.tick(miniHaptics)
+                                onTogglePlay()
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
@@ -428,7 +466,13 @@ fun MiniPlayerBar(
                             }
                         }
                     }
-                    IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+                    IconButton(
+                        onClick = {
+                            MuseHaptics.tick(miniHaptics)
+                            onNext()
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = colorScheme.onSurfaceVariant)
                     }
                 }
@@ -436,7 +480,7 @@ fun MiniPlayerBar(
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             LinearProgressIndicator(
-                progress = { state.progress.coerceIn(0f, 1f) },
+                progress = { smoothProgress },
                 modifier = Modifier.fillMaxWidth().height(3.5.dp),
                 color = accent,
                 trackColor = colorScheme.outlineVariant,
@@ -1654,39 +1698,48 @@ fun FullscreenPlayerScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
+            AnimatedContent(
+                targetState = track.id to track,
+                transitionSpec = {
+                    (fadeIn(tween(200, easing = FastOutSlowInEasing)) + slideInVertically(tween(200)) { it / 4 }) togetherWith
+                        (fadeOut(tween(140)) + slideOutVertically(tween(140)) { -it / 4 })
+                },
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                MarqueeTrackText(
-                    text = track.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontSize = 22.sp,
-                        lineHeight = 28.sp,
-                    ),
-                    color = colorScheme.onSurface,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                MarqueeTrackText(
-                    text = track.artistName,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 15.sp,
-                    ),
-                    color = if (track.artistId.isNotBlank() && onOpenArtist != null) accent else colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier
-                        .heightIn(min = 28.dp)
-                        .then(
-                            if (track.artistId.isNotBlank() && onOpenArtist != null) {
-                                Modifier.clickable {
-                                    onDismiss()
-                                    onOpenArtist(track.artistId)
-                                }
-                            } else {
-                                Modifier
-                            },
+                label = "player_title_transition",
+            ) { (_, animTrack) ->
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    MarqueeTrackText(
+                        text = animTrack.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontSize = 22.sp,
+                            lineHeight = 28.sp,
                         ),
-                )
+                        color = colorScheme.onSurface,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    MarqueeTrackText(
+                        text = animTrack.artistName,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 15.sp,
+                        ),
+                        color = if (animTrack.artistId.isNotBlank() && onOpenArtist != null) accent else colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .heightIn(min = 28.dp)
+                            .then(
+                                if (animTrack.artistId.isNotBlank() && onOpenArtist != null) {
+                                    Modifier.clickable {
+                                        onDismiss()
+                                        onOpenArtist(animTrack.artistId)
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                }
             }
             IconButton(
                 onClick = { showMoreSheet = true },
@@ -2010,18 +2063,27 @@ fun FullscreenPlayerScreen(
                         )
                     }
                     IconButton(
-                        onClick = { controller.skipPrevious() },
-                        modifier = Modifier.size(48.dp),
+                        onClick = {
+                            MuseHaptics.tick(shuffleHaptics)
+                            controller.skipPrevious()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .bounceClick(pressedScale = 0.88f),
                     ) {
                         Icon(Icons.Rounded.SkipPrevious, contentDescription = "قبلی", tint = colorScheme.onSurface, modifier = Modifier.size(34.dp))
                     }
                     Box(
                         modifier = Modifier
                             .size(68.dp)
+                            .bounceClick(pressedScale = 0.90f)
                             .shadow(6.dp, CircleShape)
                             .clip(CircleShape)
                             .background(accent)
-                            .clickable { controller.togglePlayPause() },
+                            .clickable {
+                                MuseHaptics.tick(shuffleHaptics)
+                                controller.togglePlayPause()
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (state.isBuffering) {
@@ -2036,8 +2098,13 @@ fun FullscreenPlayerScreen(
                         }
                     }
                     IconButton(
-                        onClick = { controller.skipNext() },
-                        modifier = Modifier.size(48.dp),
+                        onClick = {
+                            MuseHaptics.tick(shuffleHaptics)
+                            controller.skipNext()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .bounceClick(pressedScale = 0.88f),
                     ) {
                         Icon(Icons.Rounded.SkipNext, contentDescription = "بعدی", tint = colorScheme.onSurface, modifier = Modifier.size(34.dp))
                     }

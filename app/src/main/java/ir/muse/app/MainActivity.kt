@@ -74,6 +74,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -700,6 +701,7 @@ private fun MuseAppRoot(
                         } else {
                             Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                                 val navHaptics = LocalHapticFeedback.current
+                                val tabStateHolder = rememberSaveableStateHolder()
                                 val detail = activeDetail
                                 AnimatedContent(
                                     targetState = detail to activeTab,
@@ -733,6 +735,7 @@ private fun MuseAppRoot(
                                         onOpenTrack = { pushDetail(DetailTarget.Track(it.id, it)) },
                                     )
                                 } else {
+                                    tabStateHolder.SaveableStateProvider(key = targetTab.name) {
                                     when (targetTab) {
                                         MainTab.HOME -> HomeScreen(
                                             musicRepository = container.musicRepository,
@@ -801,6 +804,7 @@ private fun MuseAppRoot(
                                                 }
                                             },
                                         )
+                                    }
                                     }
                                 }
                                 }

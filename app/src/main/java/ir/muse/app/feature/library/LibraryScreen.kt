@@ -1,7 +1,11 @@
 package ir.muse.app.feature.library
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalHapticFeedback
+import ir.muse.app.core.designsystem.MuseHaptics
+import ir.muse.app.core.designsystem.bounceClick
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -355,6 +359,7 @@ fun LibraryScreen(
                     }
                 }
             } else {
+                val chipHaptics = LocalHapticFeedback.current
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -362,6 +367,16 @@ fun LibraryScreen(
                 ) {
                     items(LibraryTab.entries, key = { it.name }) { tab ->
                         val selected = tab == activeTab
+                        val chipBg by animateColorAsState(
+                            targetValue = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
+                            animationSpec = tween(200),
+                            label = "lib_chip_bg",
+                        )
+                        val chipFg by animateColorAsState(
+                            targetValue = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                            animationSpec = tween(200),
+                            label = "lib_chip_fg",
+                        )
                         val count = when (tab) {
                             LibraryTab.ALL -> 0
                             LibraryTab.OFFLINE -> offlineTracks.size
@@ -373,11 +388,13 @@ fun LibraryScreen(
                         Row(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
+                                .bounceClick(pressedScale = 0.94f)
                                 .clip(CircleShape)
-                                .background(
-                                    if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
-                                )
-                                .clickable { activeTab = tab }
+                                .background(chipBg)
+                                .clickable {
+                                    if (!selected) MuseHaptics.tick(chipHaptics)
+                                    activeTab = tab
+                                }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -386,17 +403,13 @@ fun LibraryScreen(
                                 text = tab.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceVariant,
+                                color = chipFg,
                             )
                             if (count > 0) {
                                 Text(
                                     text = count.toString(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) {
-                                        colorScheme.onPrimary.copy(alpha = 0.85f)
-                                    } else {
-                                        colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
-                                    },
+                                    color = chipFg.copy(alpha = if (selected) 0.85f else 0.78f),
                                 )
                             }
                         }
