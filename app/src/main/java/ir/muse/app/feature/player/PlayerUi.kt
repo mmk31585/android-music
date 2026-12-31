@@ -718,16 +718,15 @@ fun FullscreenPlayerScreen(
         )
     }
 
-    // Pull-down to dismiss offset: synchronous float state read only in graphicsLayer
-    // (zero coroutine spawns per touch event, no flash-back during exit animation)
+    // Pull-down to dismiss offset: smooth spring snap-back when released short of threshold.
     var isDismissDragging by remember { mutableStateOf(false) }
     var dismissDragY by remember { mutableFloatStateOf(0f) }
     val animatedDismissYState = animateFloatAsState(
-        targetValue = if (isDismissDragging) dismissDragY else dismissDragY,
+        targetValue = dismissDragY,
         animationSpec = if (isDismissDragging) {
             spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 10000f)
         } else {
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+            spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow)
         },
         label = "dismissY",
     )
@@ -1107,11 +1106,17 @@ fun FullscreenPlayerScreen(
                                     iconSize = 64.dp,
                                 )
 
-                                // Brief heart feedback on double-tap
+                                // Spring overshoot heart feedback on double-tap
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = showHeartBurst,
-                                    enter = fadeIn(tween(120)),
-                                    exit = fadeOut(tween(260)),
+                                    enter = fadeIn(tween(110)) + scaleIn(
+                                        initialScale = 0.45f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ),
+                                    ),
+                                    exit = fadeOut(tween(240)) + scaleOut(targetScale = 1.2f, animationSpec = tween(240)),
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -1164,6 +1169,23 @@ fun FullscreenPlayerScreen(
                             ) {
                                 itemsIndexed(l.lines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
                                     val isActive = idx == activeIndex
+                                    val lineAlpha by animateFloatAsState(
+                                        targetValue = when {
+                                            !l.isSynced -> 0.92f
+                                            isActive -> 1f
+                                            else -> 0.44f
+                                        },
+                                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                                        label = "lyric_alpha",
+                                    )
+                                    val lineScale by animateFloatAsState(
+                                        targetValue = if (isActive && l.isSynced) 1.04f else 0.96f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                        label = "lyric_scale",
+                                    )
                                     Text(
                                         text = line.text,
                                         style = lyricsStyleFor(line.text).copy(
@@ -1178,6 +1200,11 @@ fun FullscreenPlayerScreen(
                                         fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.SemiBold,
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .graphicsLayer {
+                                                alpha = lineAlpha
+                                                scaleX = lineScale
+                                                scaleY = lineScale
+                                            }
                                             .clickable(enabled = l.isSynced) { controller.seekTo(line.timeMs) }
                                             .padding(horizontal = 8.dp, vertical = 4.dp),
                                     )

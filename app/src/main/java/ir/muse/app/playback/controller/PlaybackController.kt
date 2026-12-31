@@ -430,10 +430,12 @@ class PlaybackController(
                 }
             }
             .build()
+        val effectiveUri = streamUrl?.takeIf { it.isNotBlank() }
+            ?: "https://offline.muse.local/tracks/$id"
         return MediaItem.Builder()
             .setMediaId(id)
             .setCustomCacheKey(id)
-            .setUri(streamUrl.orEmpty())
+            .setUri(effectiveUri)
             .setMediaMetadata(meta)
             .build()
     }
@@ -450,18 +452,20 @@ class PlaybackController(
             val effectiveQueue = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
             effectiveQueue.forEach { trackCache[it.id] = it }
 
+            val isCachedOffline = musicRepository.isTrackCachedOffline(track.id)
             var resolvedTrack = musicRepository.resolvePlaybackTrack(track.id)
                 .getOrNull()
                 ?.let { it.copy(isLiked = track.isLiked) }
                 ?: track
-            if (resolvedTrack.streamUrl.isNullOrBlank()) {
+            if (resolvedTrack.streamUrl.isNullOrBlank() && !isCachedOffline) {
                 resolvedTrack = musicRepository.resolvePlaybackTrack(track.id, forceRefresh = true)
                     .getOrNull()
                     ?.let { it.copy(isLiked = track.isLiked) }
                     ?: resolvedTrack
             }
             if (queueGen != gen) return@launch
-            if (resolvedTrack.streamUrl.isNullOrBlank()) {
+            val canPlayOffline = isCachedOffline || musicRepository.isTrackCachedOffline(resolvedTrack.id)
+            if (resolvedTrack.streamUrl.isNullOrBlank() && !canPlayOffline) {
                 _state.update {
                     it.copy(
                         isBuffering = false,
@@ -469,6 +473,11 @@ class PlaybackController(
                     )
                 }
                 return@launch
+            }
+            if (resolvedTrack.streamUrl.isNullOrBlank() && canPlayOffline) {
+                resolvedTrack = resolvedTrack.copy(
+                    streamUrl = "https://offline.muse.local/tracks/${resolvedTrack.id}",
+                )
             }
             val safeStartMs = startPositionMs.coerceAtLeast(0L)
             trackCache[resolvedTrack.id] = resolvedTrack
