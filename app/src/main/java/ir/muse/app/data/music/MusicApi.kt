@@ -385,6 +385,7 @@ interface MusicApi {
     @GET("tracks/random")
     suspend fun getRandomTracks(
         @Query("limit") limit: Int = 20,
+        @Query("exclude") exclude: String? = null,
     ): List<TrackDto>
 
     @POST("history/record")
@@ -415,6 +416,7 @@ interface MusicApi {
     suspend fun getSimilarTracks(
         @Path("trackId") trackId: String,
         @Query("limit") limit: Int = 12,
+        @Query("exclude") exclude: String? = null,
     ): ApiEnvelope<PagedTracksDto>
 
     @GET("recommendations/genre/{genre}")

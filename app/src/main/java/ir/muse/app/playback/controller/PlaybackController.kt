@@ -136,6 +136,36 @@ class PlaybackController(
         }
     }
 
+    private val playedBagLock = Any()
+    private val playedBag: MutableList<String> = loadPlayedBag()
+
+    private fun loadPlayedBag(): MutableList<String> {
+        val raw = prefs.getString("played_bag", null).orEmpty()
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(250).toMutableList()
+    }
+
+    private fun recordPlayedTrack(trackId: String) {
+        if (trackId.isBlank()) return
+        synchronized(playedBagLock) {
+            playedBag.remove(trackId)
+            playedBag.add(0, trackId)
+            if (playedBag.size > 250) {
+                playedBag.subList(250, playedBag.size).clear()
+            }
+            prefs.edit().putString("played_bag", playedBag.joinToString(",")).apply()
+        }
+    }
+
+    private fun snapshotPlayedBag(currentTrackId: String? = null, extraIds: Collection<String> = emptyList()): List<String> {
+        synchronized(playedBagLock) {
+            val out = LinkedHashSet<String>()
+            if (!currentTrackId.isNullOrBlank()) out.add(currentTrackId)
+            out.addAll(playedBag)
+            out.addAll(extraIds)
+            return out.take(250)
+        }
+    }
+
     private fun loadSavedShuffleMode(): ShuffleMode {
         val raw = prefs.getString("shuffle_mode", null) ?: return ShuffleMode.OFF
         return runCatching { ShuffleMode.valueOf(raw) }.getOrDefault(ShuffleMode.OFF)
@@ -232,6 +262,7 @@ class PlaybackController(
             }
             val index = c.currentMediaItemIndex
             val track = mediaItem?.mediaId?.let { trackCache[it] } ?: _state.value.queue.getOrNull(index)
+            track?.id?.let(::recordPlayedTrack)
             val pos = c.currentPosition.coerceAtLeast(0L)
             activeListenTrackId = track?.id
             accumulatedListenMs = 0L
@@ -355,7 +386,8 @@ class PlaybackController(
         val track = currentId?.let { trackCache[it] } ?: _state.value.queue.getOrNull(index)
         val savedShuffle = loadSavedShuffleMode()
         val savedRepeat = loadSavedRepeatMode()
-        mc.shuffleModeEnabled = savedShuffle == ShuffleMode.QUEUE
+        // We always own shuffle ordering in state.queue so ExoPlayer never jumps out of sync with the UI.
+        mc.shuffleModeEnabled = false
         mc.repeatMode = when (savedRepeat) {
             RepeatMode.ALL -> Player.REPEAT_MODE_ALL
             RepeatMode.ONE -> Player.REPEAT_MODE_ONE
@@ -473,8 +505,9 @@ class PlaybackController(
                     return@launch
                 }
             }
+            recordPlayedTrack(resolvedTrack.id)
             mc.setMediaItems(updatedQueue.map { it.toMediaItem() }, startIndex, safeStartMs)
-            mc.shuffleModeEnabled = _state.value.shuffleMode == ShuffleMode.QUEUE
+            mc.shuffleModeEnabled = false
             mc.prepare()
             mc.play()
             fadeIn(mc, durationMs = 180L)
@@ -529,21 +562,25 @@ class PlaybackController(
         val gen = queueGen
         expandJob = scope.launch {
             val initialExistingIds = (_state.value.queue.map { it.id } + _state.value.autoQueuedIds).toSet()
+            val excludeBag = snapshotPlayedBag(currentTrackId = seedTrack.id, extraIds = initialExistingIds)
             val candidates: List<Track> = when (mode) {
                 ShuffleMode.CATALOG -> {
-                    val pop = musicRepository.getPopularTracks(limit = 30).getOrDefault(emptyList())
-                    val fresh = musicRepository.getNewReleasesPage(limit = 30).getOrNull()?.items.orEmpty()
-                    diversifyByArtist(
-                        (pop + fresh).distinctBy { it.id }.filter { it.id !in initialExistingIds }.shuffled()
-                    )
+                    val randomBatch = musicRepository.getRandomTracks(limit = 30, excludeIds = excludeBag)
+                        .getOrDefault(emptyList())
+                    val unseen = randomBatch.filter { it.id !in initialExistingIds }
+                    diversifyByArtist(if (unseen.isNotEmpty()) unseen else randomBatch)
                 }
                 else -> {
-                    val similar = musicRepository.getSimilarTracks(seedTrack.id, limit = 20).getOrDefault(emptyList())
+                    val similar = musicRepository.getSimilarTracks(
+                        trackId = seedTrack.id,
+                        limit = 20,
+                        excludeIds = excludeBag.take(200),
+                    ).getOrDefault(emptyList())
                         .filter { it.id !in initialExistingIds }
-                    val fallback = if (similar.size < 10) {
-                        val pop = musicRepository.getPopularTracks(limit = 20).getOrDefault(emptyList())
-                        val fresh = musicRepository.getNewReleasesPage(limit = 15).getOrNull()?.items.orEmpty()
-                        (pop + fresh).distinctBy { it.id }.filter { it.id !in initialExistingIds }.shuffled()
+                    val fallback = if (similar.size < 8) {
+                        musicRepository.getRandomTracks(limit = 20, excludeIds = excludeBag)
+                            .getOrDefault(emptyList())
+                            .filter { it.id !in initialExistingIds }
                     } else {
                         emptyList()
                     }
@@ -683,7 +720,7 @@ class PlaybackController(
                 val curQueue = _state.value.queue
                 if (curIdx in curQueue.indices && curIdx + 1 < curQueue.size) {
                     val beforeAndCurrent = curQueue.subList(0, curIdx + 1)
-                    val shuffledUpcoming = curQueue.subList(curIdx + 1, curQueue.size).shuffled()
+                    val shuffledUpcoming = diversifyByArtist(curQueue.subList(curIdx + 1, curQueue.size).shuffled())
                     val updatedQueue = beforeAndCurrent + shuffledUpcoming
                     if (mc != null && mc.mediaItemCount > curIdx + 1) {
                         for (i in mc.mediaItemCount - 1 downTo curIdx + 1) {

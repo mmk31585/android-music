@@ -246,7 +246,7 @@ class MusePlaybackService : MediaSessionService() {
                 val p = session.player
                 when (customCommand.customAction) {
                     ACTION_TOGGLE_SHUFFLE -> {
-                        p.shuffleModeEnabled = !p.shuffleModeEnabled
+                        app.container.playbackController.toggleShuffle()
                         updateCustomButtons(session)
                     }
                     ACTION_CYCLE_REPEAT -> {

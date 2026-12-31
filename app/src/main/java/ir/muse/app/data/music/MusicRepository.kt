@@ -668,8 +668,9 @@ class MusicRepository(
         }
     }
 
-    suspend fun getRandomTracks(limit: Int = 20): Result<List<Track>> = runCatching {
-        api.getRandomTracks(limit = limit).mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
+    suspend fun getRandomTracks(limit: Int = 20, excludeIds: List<String> = emptyList()): Result<List<Track>> = runCatching {
+        val excludeParam = excludeIds.distinct().take(250).takeIf { it.isNotEmpty() }?.joinToString(",")
+        api.getRandomTracks(limit = limit, exclude = excludeParam).mapNotNull { it.toDomainOrNull() }.distinctBy { it.id }
     }
 
     suspend fun recordPlayHistory(
@@ -700,8 +701,9 @@ class MusicRepository(
         )
     }
 
-    suspend fun getSimilarTracks(trackId: String, limit: Int = 20): Result<List<Track>> = runCatching {
-        api.getSimilarTracks(trackId = trackId, limit = limit).data?.items.orEmpty()
+    suspend fun getSimilarTracks(trackId: String, limit: Int = 20, excludeIds: List<String> = emptyList()): Result<List<Track>> = runCatching {
+        val excludeParam = excludeIds.distinct().take(200).takeIf { it.isNotEmpty() }?.joinToString(",")
+        api.getSimilarTracks(trackId = trackId, limit = limit, exclude = excludeParam).data?.items.orEmpty()
             .filter { it.resolvedId() != trackId }
             .mapNotNull { it.toDomainOrNull() }
             .distinctBy { it.id }
