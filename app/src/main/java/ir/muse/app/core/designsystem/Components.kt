@@ -3,9 +3,12 @@ package ir.muse.app.core.designsystem
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,8 +16,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -630,6 +640,7 @@ fun MuseTrackCard(
     Column(
         modifier = modifier
             .width(width)
+            .bounceClick(pressedScale = 0.95f)
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(4.dp),
@@ -694,6 +705,7 @@ fun MuseTrackRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .bounceClick(pressedScale = 0.978f)
             .clip(RoundedCornerShape(18.dp))
             .background(if (isActive) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
             .clickable(onClick = onClick)
@@ -1518,6 +1530,50 @@ fun MuseOfflineTracksView(
                 )
             }
         }
+    }
+}
+
+/**
+ * Tactile spring press-scale micro-interaction matching modern streaming apps.
+ * Uses pointer pass observation so it composes cleanly with any `.clickable()`.
+ */
+fun Modifier.bounceClick(pressedScale: Float = 0.94f): Modifier = composed {
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessHigh,
+        ),
+        label = "bounce_click_scale",
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitFirstDown(requireUnconsumed = false)
+                    pressed = true
+                    waitForUpOrCancellation()
+                    pressed = false
+                }
+            }
+        }
+}
+
+/**
+ * Shared haptic vocabulary for Muse tactile feedback.
+ */
+object MuseHaptics {
+    fun tick(haptics: HapticFeedback) {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    fun confirm(haptics: HapticFeedback) {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 }
 

@@ -15,13 +15,24 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import ir.muse.app.core.designsystem.MuseHaptics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -688,10 +699,27 @@ private fun MuseAppRoot(
                             )
                         } else {
                             Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                                val navHaptics = LocalHapticFeedback.current
                                 val detail = activeDetail
-                                if (detail != null) {
+                                AnimatedContent(
+                                    targetState = detail to activeTab,
+                                    transitionSpec = {
+                                        val isDetailPush = targetState.first != null && initialState.first == null
+                                        val isDetailPop = targetState.first == null && initialState.first != null
+                                        when {
+                                            isDetailPush -> (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 6 } + fadeIn(tween(200))) togetherWith
+                                                (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 10 } + fadeOut(tween(140)))
+                                            isDetailPop -> (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 10 } + fadeIn(tween(180))) togetherWith
+                                                (slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { it / 6 } + fadeOut(tween(140)))
+                                            else -> fadeIn(tween(190, easing = FastOutSlowInEasing)) togetherWith
+                                                fadeOut(tween(140, easing = FastOutSlowInEasing))
+                                        }
+                                    },
+                                    label = "main_nav_transition",
+                                ) { (targetDetail, targetTab) ->
+                                if (targetDetail != null) {
                                     DetailScreen(
-                                        target = detail,
+                                        target = targetDetail,
                                         musicRepository = container.musicRepository,
                                         currentTrackId = currentTrackId,
                                         onBack = popDetail,
@@ -705,7 +733,7 @@ private fun MuseAppRoot(
                                         onOpenTrack = { pushDetail(DetailTarget.Track(it.id, it)) },
                                     )
                                 } else {
-                                    when (activeTab) {
+                                    when (targetTab) {
                                         MainTab.HOME -> HomeScreen(
                                             musicRepository = container.musicRepository,
                                             currentTrackId = currentTrackId,
@@ -774,6 +802,7 @@ private fun MuseAppRoot(
                                             },
                                         )
                                     }
+                                }
                                 }
 
                                 Column(
@@ -853,21 +882,42 @@ private fun MuseAppRoot(
                                     ) {
                                         dockTabs.forEach { (tab, label, icon) ->
                                             val selected = activeTab == tab && activeDetail == null
+                                            val pillBg by animateColorAsState(
+                                                targetValue = if (selected) {
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                } else {
+                                                    Color.Transparent
+                                                },
+                                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                                label = "dock_pill_bg",
+                                            )
+                                            val contentTint by animateColorAsState(
+                                                targetValue = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                animationSpec = tween(200),
+                                                label = "dock_content_tint",
+                                            )
+                                            val iconScale by animateFloatAsState(
+                                                targetValue = if (selected) 1.08f else 1f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                    stiffness = Spring.StiffnessMedium,
+                                                ),
+                                                label = "dock_icon_scale",
+                                            )
                                             Column(
                                                 modifier = Modifier
                                                     .weight(1f)
                                                     .clip(RoundedCornerShape(26.dp))
-                                                    .background(
-                                                        if (selected) {
-                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                                        } else {
-                                                            Color.Transparent
-                                                        },
-                                                    )
+                                                    .background(pillBg)
                                                     .clickable(
                                                         interactionSource = remember { MutableInteractionSource() },
                                                         indication = null,
                                                     ) {
+                                                        if (!selected) MuseHaptics.tick(navHaptics)
                                                         detailStack = emptyList()
                                                         activeTab = tab
                                                     }
@@ -878,22 +928,19 @@ private fun MuseAppRoot(
                                                 Icon(
                                                     imageVector = icon,
                                                     contentDescription = label,
-                                                    tint = if (selected) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    modifier = Modifier.size(22.dp),
+                                                    tint = contentTint,
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .graphicsLayer {
+                                                            scaleX = iconScale
+                                                            scaleY = iconScale
+                                                        },
                                                 )
                                                 Text(
                                                     text = label,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (selected) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
+                                                    color = contentTint,
                                                     maxLines = 1,
                                                 )
                                             }
