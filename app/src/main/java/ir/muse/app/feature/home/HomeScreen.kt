@@ -3,6 +3,9 @@ package ir.muse.app.feature.home
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.platform.LocalHapticFeedback
+import ir.muse.app.core.designsystem.MuseHaptics
+import ir.muse.app.core.designsystem.bounceClick
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -788,12 +791,14 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(moments.size, key = { "mm_${moments[it].first.first}" }) { idx ->
+                                val moodHaptics = LocalHapticFeedback.current
                                 val (meta, accent) = moments[idx]
                                 val (moodKey, label, subtitle) = meta
                                 val isSelected = selectedMoodKey == moodKey
                                 Column(
                                     modifier = Modifier
                                         .width(136.dp)
+                                        .bounceClick(pressedScale = 0.94f)
                                         .clip(RoundedCornerShape(18.dp))
                                         .background(
                                             Brush.linearGradient(
@@ -809,6 +814,7 @@ fun HomeScreen(
                                             shape = RoundedCornerShape(18.dp),
                                         )
                                         .clickable {
+                                            MuseHaptics.tick(moodHaptics)
                                             selectedMoodKey = moodKey
                                             val slice = if (moodKey == "fresh" && randomTracks.isNotEmpty()) {
                                                 randomTracks.shuffled().take(12)
