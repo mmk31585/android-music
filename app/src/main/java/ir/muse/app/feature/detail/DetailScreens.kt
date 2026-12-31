@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +57,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -70,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,8 +82,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
@@ -644,50 +650,102 @@ fun DetailScreen(
                                 followersCount = displayFollowers,
                                 monthlyListeners = artist?.monthlyListeners ?: 0L,
                             )
-                            LazyColumn(
-                                contentPadding = PaddingValues(bottom = 176.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                // Edge-to-edge full-bleed atmospheric artist hero (no box, no border)
-                                item(key = "artist_hero") {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                                    ) {
+                            val artistListState = rememberLazyListState()
+                            val density = LocalDensity.current
+                            val heroHeight = 420.dp
+                            val heroHeightPx = with(density) { heroHeight.toPx() }
+                            val scrollOffsetPx by remember {
+                                derivedStateOf {
+                                    if (artistListState.firstVisibleItemIndex == 0) {
+                                        artistListState.firstVisibleItemScrollOffset.toFloat()
+                                    } else {
+                                        heroHeightPx
+                                    }
+                                }
+                            }
+                            val collapseFraction by remember {
+                                derivedStateOf {
+                                    (scrollOffsetPx / (heroHeightPx * 0.72f)).coerceIn(0f, 1f)
+                                }
+                            }
+                            val topBarTitleAlpha by remember {
+                                derivedStateOf {
+                                    ((collapseFraction - 0.58f) / 0.32f).coerceIn(0f, 1f)
+                                }
+                            }
+
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                // Fixed parallax cover pinned behind the scrolling sheet
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(heroHeight)
+                                        .align(Alignment.TopCenter)
+                                        .clipToBounds()
+                                        .background(colorScheme.surfaceContainerLow),
+                                ) {
+                                    MuseArtworkImage(
+                                        url = upgradeHighResArtistUrl(coverUrl),
+                                        contentDescription = title,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val scale = 1f + collapseFraction * 0.08f
+                                                scaleX = scale
+                                                scaleY = scale
+                                                translationY = -(scrollOffsetPx * 0.28f)
+                                                alpha = 1f - collapseFraction * 0.40f
+                                            },
+                                        shape = RoundedCornerShape(0.dp),
+                                        iconSize = 96.dp,
+                                        fallbackIcon = Icons.Rounded.Person,
+                                    )
+                                    // Atmospheric top + deep bottom scrim
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    0f to Color.Black.copy(alpha = 0.34f),
+                                                    0.28f to Color.Transparent,
+                                                    0.60f to colorScheme.background.copy(alpha = 0.42f),
+                                                    0.90f to colorScheme.background.copy(alpha = 0.88f),
+                                                    1f to colorScheme.background,
+                                                ),
+                                            ),
+                                    )
+                                    // Smooth fade-to-background dimmer as sheet glides over
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer { alpha = collapseFraction * 0.65f }
+                                            .background(colorScheme.background),
+                                    )
+                                }
+
+                                // Scrolling content gliding smoothly over the fixed parallax cover
+                                LazyColumn(
+                                    state = artistListState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 176.dp),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                                ) {
+                                    // Transparent hero window displaying artist title over the fixed cover
+                                    item(key = "artist_hero_overlay") {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(420.dp)
-                                                .background(colorScheme.surfaceContainerLow),
+                                                .height(352.dp),
                                         ) {
-                                            MuseArtworkImage(
-                                                url = upgradeHighResArtistUrl(coverUrl),
-                                                contentDescription = title,
-                                                modifier = Modifier.fillMaxSize(),
-                                                shape = RoundedCornerShape(0.dp),
-                                                iconSize = 96.dp,
-                                                fallbackIcon = Icons.Rounded.Person,
-                                            )
-                                            // Seamless top + deep bottom scrim fading directly into background
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(
-                                                        Brush.verticalGradient(
-                                                            0f to Color.Black.copy(alpha = 0.28f),
-                                                            0.30f to Color.Transparent,
-                                                            0.58f to colorScheme.background.copy(alpha = 0.45f),
-                                                            0.88f to colorScheme.background.copy(alpha = 0.92f),
-                                                            1f to colorScheme.background,
-                                                        ),
-                                                    ),
-                                            )
                                             Column(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomStart)
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                                                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                                                    .graphicsLayer {
+                                                        alpha = (1f - collapseFraction * 1.25f).coerceIn(0f, 1f)
+                                                        translationY = scrollOffsetPx * 0.14f
+                                                    },
                                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                             ) {
                                                 Row(
@@ -717,241 +775,358 @@ fun DetailScreen(
                                                     Text(
                                                         text = displaySubtitle,
                                                         style = MaterialTheme.typography.bodyMedium,
-                                                        color = Color.White.copy(alpha = 0.80f),
+                                                        color = Color.White.copy(alpha = 0.84f),
                                                     )
                                                 }
                                             }
                                         }
+                                    }
 
-                                        val bio = artist?.bio?.trim()?.takeIf { it.isNotEmpty() }
-                                        if (bio != null) {
-                                            Text(
-                                                text = bio,
-                                                style = MaterialTheme.typography.bodySmall.copy(
-                                                    textDirection = TextDirection.Content,
-                                                ),
-                                                color = colorScheme.onSurfaceVariant,
-                                                textAlign = TextAlign.Center,
-                                                maxLines = if (bioExpanded) 8 else 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier
-                                                    .fillMaxWidth(0.92f)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .clickable { bioExpanded = !bioExpanded }
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                                                    .animateContentSize(),
-                                            )
-                                        }
-
-                                        Spacer(Modifier.height(2.dp))
-
-                                        // Clean action row: پخش, رادیو, دنبال کردن
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                    // Rounded dark sheet header gliding smoothly over the pinned cover
+                                    item(key = "artist_sheet_actions") {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                                                .background(colorScheme.background)
+                                                .padding(top = 12.dp, bottom = 10.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            if (tracks.isNotEmpty()) {
-                                                Button(
-                                                    onClick = { onPlayTrack(tracks.first(), tracks) },
-                                                    shape = CircleShape,
-                                                    colors = ButtonDefaults.buttonColors(
-                                                        containerColor = colorScheme.primary,
-                                                        contentColor = colorScheme.onPrimary,
+                                            // Subtle drag/sheet pill indicator
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(36.dp)
+                                                    .height(4.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colorScheme.onSurfaceVariant.copy(alpha = 0.28f)),
+                                            )
+
+                                            val bio = artist?.bio?.trim()?.takeIf { it.isNotEmpty() }
+                                            if (bio != null) {
+                                                Text(
+                                                    text = bio,
+                                                    style = MaterialTheme.typography.bodySmall.copy(
+                                                        textDirection = TextDirection.Content,
                                                     ),
-                                                    contentPadding = PaddingValues(horizontal = 20.dp),
-                                                    modifier = Modifier.heightIn(min = 48.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.PlayArrow,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(20.dp),
-                                                    )
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text(
-                                                        text = "پخش",
-                                                        style = MaterialTheme.typography.labelLarge,
-                                                        fontWeight = FontWeight.Bold,
-                                                    )
+                                                    color = colorScheme.onSurfaceVariant,
+                                                    textAlign = TextAlign.Center,
+                                                    maxLines = if (bioExpanded) 8 else 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth(0.92f)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { bioExpanded = !bioExpanded }
+                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                        .animateContentSize(),
+                                                )
+                                            }
+
+                                            // Clean action row: پخش, رادیو, دنبال کردن
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (tracks.isNotEmpty()) {
+                                                    Button(
+                                                        onClick = { onPlayTrack(tracks.first(), tracks) },
+                                                        shape = CircleShape,
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = colorScheme.primary,
+                                                            contentColor = colorScheme.onPrimary,
+                                                        ),
+                                                        contentPadding = PaddingValues(horizontal = 20.dp),
+                                                        modifier = Modifier.heightIn(min = 48.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.PlayArrow,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(20.dp),
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = "پخش",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                        )
+                                                    }
+                                                    FilledTonalButton(
+                                                        onClick = {
+                                                            val seed = tracks.first()
+                                                            if (onStartRadio != null) {
+                                                                onStartRadio(seed)
+                                                            } else {
+                                                                val shuffled = tracks.shuffled()
+                                                                onPlayTrack(shuffled.first(), shuffled)
+                                                            }
+                                                        },
+                                                        shape = CircleShape,
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                                            containerColor = colorScheme.surfaceContainerHigh,
+                                                            contentColor = colorScheme.onSurface,
+                                                        ),
+                                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                                        modifier = Modifier.heightIn(min = 48.dp),
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.AutoAwesome,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(
+                                                            text = "رادیو",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                        )
+                                                    }
                                                 }
-                                                FilledTonalButton(
-                                                    onClick = {
-                                                        val seed = tracks.first()
-                                                        if (onStartRadio != null) {
-                                                            onStartRadio(seed)
-                                                        } else {
-                                                            val shuffled = tracks.shuffled()
-                                                            onPlayTrack(shuffled.first(), shuffled)
-                                                        }
-                                                    },
-                                                    shape = CircleShape,
-                                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                                        containerColor = colorScheme.surfaceContainerHigh,
-                                                        contentColor = colorScheme.onSurface,
-                                                    ),
-                                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                                    modifier = Modifier.heightIn(min = 48.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.AutoAwesome,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(18.dp),
-                                                    )
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text(
-                                                        text = "رادیو",
-                                                        style = MaterialTheme.typography.labelLarge,
+                                                if (!isGuest) {
+                                                    FollowArtistButton(
+                                                        isFollowing = isFollowing,
+                                                        isLoading = followLoading,
+                                                        onClick = handleToggleFollow,
                                                     )
                                                 }
                                             }
-                                            if (!isGuest) {
-                                                FollowArtistButton(
-                                                    isFollowing = isFollowing,
-                                                    isLoading = followLoading,
-                                                    onClick = handleToggleFollow,
+                                        }
+                                    }
+
+                                    // Top Tracks list with solid sheet background (zero bleed-through)
+                                    if (tracks.isNotEmpty()) {
+                                        item(key = "artist_top_tracks_header") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colorScheme.background)
+                                                    .padding(top = 8.dp, bottom = 6.dp),
+                                            ) {
+                                                MuseSectionHeader(title = "آهنگ‌های محبوب")
+                                            }
+                                        }
+                                        itemsIndexed(tracks, key = { _, t -> "at_${t.id}" }) { index, track ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colorScheme.background)
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            ) {
+                                                ArtistTopTrackRow(
+                                                    rank = index + 1,
+                                                    track = track,
+                                                    isActive = track.id == currentTrackId,
+                                                    onPlay = { onPlayTrack(track, tracks) },
+                                                    onAddToQueue = onAddToQueue?.let { cb -> { cb(track) } },
+                                                    onMoreClick = { actionTrack = track },
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        item(key = "artist_tracks_empty") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colorScheme.background)
+                                                    .padding(vertical = 12.dp),
+                                            ) {
+                                                MuseEmptyState(
+                                                    title = "هنوز آهنگی منتشر نشده",
+                                                    subtitle = "به‌زودی آهنگ‌های این هنرمند اضافه می‌شوند",
                                                 )
                                             }
                                         }
                                     }
-                                }
 
-                                // Top Tracks list with rank numbers, artwork, duration, quick actions
-                                if (tracks.isNotEmpty()) {
-                                    item(key = "artist_top_tracks_header") {
-                                        MuseSectionHeader(
-                                            title = "آهنگ‌های محبوب",
-                                            modifier = Modifier.padding(top = 8.dp),
-                                        )
-                                    }
-                                    itemsIndexed(tracks, key = { _, t -> "at_${t.id}" }) { index, track ->
-                                        ArtistTopTrackRow(
-                                            rank = index + 1,
-                                            track = track,
-                                            isActive = track.id == currentTrackId,
-                                            onPlay = { onPlayTrack(track, tracks) },
-                                            onAddToQueue = onAddToQueue?.let { cb -> { cb(track) } },
-                                            onMoreClick = { actionTrack = track },
-                                            modifier = Modifier.padding(horizontal = 10.dp),
-                                        )
-                                    }
-                                } else {
-                                    item(key = "artist_tracks_empty") {
-                                        MuseEmptyState(
-                                            title = "هنوز آهنگی منتشر نشده",
-                                            subtitle = "به‌زودی آهنگ‌های این هنرمند اضافه می‌شوند",
-                                        )
-                                    }
-                                }
-
-                                // Horizontal Albums shelf with rounded covers
-                                if (artistAlbums.isNotEmpty()) {
-                                    item(key = "artist_albums_header") {
-                                        MuseSectionHeader(
-                                            title = "آلبوم‌ها",
-                                            modifier = Modifier.padding(top = 12.dp),
-                                        )
-                                    }
-                                    item(key = "artist_albums_shelf") {
-                                        LazyRow(
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            items(artistAlbums.distinctBy { it.id }, key = { "art_alb_${it.id}" }) { album ->
-                                                Column(
-                                                    modifier = Modifier
-                                                        .width(136.dp)
-                                                        .clip(RoundedCornerShape(16.dp))
-                                                        .clickable {
-                                                            if (album.id.isNotBlank()) onOpenAlbum?.invoke(album.id)
+                                    // Horizontal Albums shelf with rounded covers
+                                    if (artistAlbums.isNotEmpty()) {
+                                        item(key = "artist_albums_header") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colorScheme.background)
+                                                    .padding(top = 18.dp, bottom = 6.dp),
+                                            ) {
+                                                MuseSectionHeader(title = "آلبوم‌ها")
+                                            }
+                                        }
+                                        item(key = "artist_albums_shelf") {
+                                            LazyRow(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colorScheme.background),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                items(artistAlbums.distinctBy { it.id }, key = { "art_alb_${it.id}" }) { album ->
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .width(136.dp)
+                                                            .clip(RoundedCornerShape(16.dp))
+                                                            .clickable {
+                                                                if (album.id.isNotBlank()) onOpenAlbum?.invoke(album.id)
+                                                            }
+                                                            .padding(vertical = 4.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        MuseArtworkImage(
+                                                            url = album.coverUrl,
+                                                            contentDescription = album.title,
+                                                            modifier = Modifier.size(136.dp),
+                                                            shape = RoundedCornerShape(16.dp),
+                                                            iconSize = 34.dp,
+                                                            fallbackIcon = Icons.Rounded.Album,
+                                                        )
+                                                        Text(
+                                                            text = album.title,
+                                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                                textDirection = TextDirection.Content,
+                                                            ),
+                                                            color = colorScheme.onSurface,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        val typeLabel = when (album.albumType.lowercase()) {
+                                                            "single" -> "تک‌آهنگ"
+                                                            "ep" -> "EP"
+                                                            else -> "آلبوم"
                                                         }
-                                                        .padding(vertical = 4.dp),
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                                ) {
-                                                    MuseArtworkImage(
-                                                        url = album.coverUrl,
-                                                        contentDescription = album.title,
-                                                        modifier = Modifier.size(136.dp),
-                                                        shape = RoundedCornerShape(16.dp),
-                                                        iconSize = 34.dp,
-                                                        fallbackIcon = Icons.Rounded.Album,
-                                                    )
-                                                    Text(
-                                                        text = album.title,
-                                                        style = MaterialTheme.typography.titleSmall.copy(
-                                                            textDirection = TextDirection.Content,
-                                                        ),
-                                                        color = colorScheme.onSurface,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    val typeLabel = when (album.albumType.lowercase()) {
-                                                        "single" -> "تک‌آهنگ"
-                                                        "ep" -> "EP"
-                                                        else -> "آلبوم"
+                                                        val meta = listOfNotNull(
+                                                            album.releaseYear?.toString(),
+                                                            typeLabel,
+                                                        ).joinToString(" • ")
+                                                        Text(
+                                                            text = meta,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                        )
                                                     }
-                                                    val meta = listOfNotNull(
-                                                        album.releaseYear?.toString(),
-                                                        typeLabel,
-                                                    ).joinToString(" • ")
-                                                    Text(
-                                                        text = meta,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                    )
                                                 }
                                             }
                                         }
+                                    }
+
+                                    // Horizontal Similar Artists shelf with circular avatars
+                                    if (similarArtists.isNotEmpty()) {
+                                        item(key = "artist_similar_header") {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colorScheme.background)
+                                                    .padding(top = 18.dp, bottom = 6.dp),
+                                            ) {
+                                                MuseSectionHeader(title = "هنرمندان مشابه")
+                                            }
+                                        }
+                                        item(key = "artist_similar_shelf") {
+                                            LazyRow(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colorScheme.background),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                            ) {
+                                                items(similarArtists.distinctBy { it.id }, key = { "sim_ar_${it.id}" }) { sim ->
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .width(92.dp)
+                                                            .clip(RoundedCornerShape(14.dp))
+                                                            .clickable {
+                                                                if (sim.id.isNotBlank()) onOpenArtist?.invoke(sim.id)
+                                                            }
+                                                            .padding(vertical = 4.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        MuseArtworkImage(
+                                                            url = upgradeHighResArtistUrl(sim.imageUrl),
+                                                            contentDescription = sim.name,
+                                                            modifier = Modifier.size(88.dp),
+                                                            shape = CircleShape,
+                                                            iconSize = 28.dp,
+                                                            fallbackIcon = Icons.Rounded.Person,
+                                                        )
+                                                        Text(
+                                                            text = sim.name,
+                                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                                textDirection = TextDirection.Content,
+                                                            ),
+                                                            color = colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            textAlign = TextAlign.Center,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Solid filler below content so overscroll never flashes the pinned image
+                                    item(key = "artist_bottom_cap") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(16.dp)
+                                                .background(colorScheme.background),
+                                        )
                                     }
                                 }
 
-                                // Horizontal Similar Artists shelf with circular avatars (no heavy borders)
-                                if (similarArtists.isNotEmpty()) {
-                                    item(key = "artist_similar_header") {
-                                        MuseSectionHeader(
-                                            title = "هنرمندان مشابه",
-                                            modifier = Modifier.padding(top = 12.dp),
-                                        )
-                                    }
-                                    item(key = "artist_similar_shelf") {
-                                        LazyRow(
-                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                // Sticky collapsing top bar with smooth title reveal + pill-to-flat back button
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .fillMaxWidth()
+                                        .background(colorScheme.background.copy(alpha = (collapseFraction * 0.96f).coerceIn(0f, 0.96f))),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .height(56.dp)
+                                            .padding(horizontal = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        IconButton(
+                                            onClick = onBack,
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    Color.Black.copy(alpha = 0.42f * (1f - collapseFraction)),
+                                                ),
                                         ) {
-                                            items(similarArtists.distinctBy { it.id }, key = { "sim_ar_${it.id}" }) { sim ->
-                                                Column(
-                                                    modifier = Modifier
-                                                        .width(92.dp)
-                                                        .clip(RoundedCornerShape(14.dp))
-                                                        .clickable {
-                                                            if (sim.id.isNotBlank()) onOpenArtist?.invoke(sim.id)
-                                                        }
-                                                        .padding(vertical = 4.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                                ) {
-                                                    MuseArtworkImage(
-                                                        url = upgradeHighResArtistUrl(sim.imageUrl),
-                                                        contentDescription = sim.name,
-                                                        modifier = Modifier.size(88.dp),
-                                                        shape = CircleShape,
-                                                        iconSize = 28.dp,
-                                                        fallbackIcon = Icons.Rounded.Person,
-                                                    )
-                                                    Text(
-                                                        text = sim.name,
-                                                        style = MaterialTheme.typography.labelMedium.copy(
-                                                            textDirection = TextDirection.Content,
-                                                        ),
-                                                        color = colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        textAlign = TextAlign.Center,
-                                                    )
-                                                }
-                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                contentDescription = "بازگشت",
+                                                tint = if (collapseFraction > 0.6f) colorScheme.onSurface else Color.White,
+                                            )
                                         }
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = title,
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                textDirection = TextDirection.Content,
+                                            ),
+                                            color = colorScheme.onSurface,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .graphicsLayer {
+                                                    alpha = topBarTitleAlpha
+                                                    translationY = (1f - topBarTitleAlpha) * 18f
+                                                },
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                    }
+                                    if (collapseFraction > 0.85f) {
+                                        HorizontalDivider(
+                                            color = colorScheme.outlineVariant.copy(alpha = ((collapseFraction - 0.85f) / 0.15f) * 0.45f),
+                                        )
                                     }
                                 }
                             }
@@ -1425,7 +1600,7 @@ fun DetailScreen(
             }
         }
 
-        if (isArtist) {
+        if (isArtist && (loading || error != null)) {
             IconButton(
                 onClick = onBack,
                 modifier = Modifier
@@ -1434,12 +1609,12 @@ fun DetailScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.42f)),
+                    .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "بازگشت",
-                    tint = Color.White,
+                    tint = colorScheme.onSurface,
                 )
             }
         }
