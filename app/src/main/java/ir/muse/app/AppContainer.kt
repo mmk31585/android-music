@@ -161,6 +161,9 @@ class AppContainer(context: Context) {
                         .sumOf { it.length }
                 }.getOrDefault(0L)
             },
+            removeCachedTrack = { trackId ->
+                runCatching { audioCache.removeResource(trackId) }
+            },
         )
     }
 

@@ -56,9 +56,9 @@ class OfflineTrackStore(
     companion object {
         const val PREFS_NAME = "muse_offline_track_index"
         private const val KEY_ENTRIES = "lru_entries_v1"
-        const val MAX_ENTRIES = 100
+        const val MAX_ENTRIES = 500
         const val DEFAULT_MIN_CACHED_BYTES = 32L * 1024L
-        const val MAX_CACHE_BYTES = 250L * 1024L * 1024L
+        const val MAX_CACHE_BYTES = 1024L * 1024L * 1024L
     }
 
     private val lock = Any()
@@ -149,17 +149,21 @@ class OfflineTrackStore(
             )
             // Re-insert so iteration order reflects insertion order; evict oldest beyond maxEntries.
             entries[entry.id] = entry
-            if (entries.size > maxEntries) {
+            val evictedIds: List<String> = if (entries.size > maxEntries) {
                 val oldestIds = entries.values
                     .sortedBy { it.lastPlayedAtMs }
                     .take(entries.size - maxEntries)
                     .map { it.id }
                 oldestIds.forEach { entries.remove(it) }
+                oldestIds
+            } else {
+                emptyList()
             }
             persistLocked()
-            computeSnapshotLocked()
+            evictedIds to computeSnapshotLocked()
         }
-        publishSnapshot(snapshot)
+        snapshot.first.forEach { evictedId -> runCatching { removeCachedTrack(evictedId) } }
+        publishSnapshot(snapshot.second)
     }
 
     /**

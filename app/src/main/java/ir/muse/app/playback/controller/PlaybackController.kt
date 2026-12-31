@@ -55,7 +55,7 @@ class PlaybackController(
     // Bounded LRU track metadata cache (prevents unbounded heap growth on long sessions)
     private val trackCache = object : LinkedHashMap<String, Track>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Track>?): Boolean {
-            return size > 120
+            return size > 350
         }
     }
     private var prefetchedForTrackId: String? = null
@@ -323,6 +323,13 @@ class PlaybackController(
                         mc.seekTo(idx, resumePos)
                         mc.prepare()
                         mc.play()
+                    } else if (mc != null && idx in 0 until mc.mediaItemCount && musicRepository.isTrackCachedOffline(current.id)) {
+                        val offlineTrack = current.copy(streamUrl = "https://offline.muse.local/tracks/${current.id}")
+                        trackCache[offlineTrack.id] = offlineTrack
+                        mc.replaceMediaItem(idx, offlineTrack.toMediaItem())
+                        mc.seekTo(idx, resumePos)
+                        mc.prepare()
+                        mc.play()
                     } else {
                         _state.update {
                             it.copy(
@@ -484,7 +491,14 @@ class PlaybackController(
             saveLastPlayback(resolvedTrack.id, safeStartMs)
             musicRepository.recordOfflineCandidate(resolvedTrack)
 
-            val updatedQueue = effectiveQueue.map { if (it.id == resolvedTrack.id) resolvedTrack else it }
+            val updatedQueue = effectiveQueue.map { qTrack ->
+                val base = if (qTrack.id == resolvedTrack.id) resolvedTrack else qTrack
+                if (base.streamUrl.isNullOrBlank() && musicRepository.isTrackCachedOffline(base.id)) {
+                    base.copy(streamUrl = "https://offline.muse.local/tracks/${base.id}")
+                } else {
+                    base
+                }
+            }
             val startIndex = updatedQueue.indexOfFirst { it.id == resolvedTrack.id }.coerceAtLeast(0)
 
             _state.update {
@@ -596,9 +610,18 @@ class PlaybackController(
                     diversifyByArtist((similar + fallback).distinctBy { it.id })
                 }
             }
-            if (queueGen != gen || candidates.isEmpty()) return@launch
+            val finalCandidates: List<Track> = if (candidates.isNotEmpty()) {
+                candidates
+            } else {
+                // Offline fallback: keep shuffling through locally cached tracks.
+                val offline = musicRepository.getOfflineTracks()
+                    .filter { it.id !in initialExistingIds }
+                    .shuffled()
+                diversifyByArtist(offline)
+            }
+            if (queueGen != gen || finalCandidates.isEmpty()) return@launch
             val currentIds = _state.value.queue.map { it.id }.toSet()
-            val toAdd = candidates.filter { it.id !in currentIds }.take(15)
+            val toAdd = finalCandidates.filter { it.id !in currentIds }.take(15)
             if (toAdd.isEmpty()) return@launch
             toAdd.forEach { trackCache[it.id] = it }
             val mc = controller ?: return@launch

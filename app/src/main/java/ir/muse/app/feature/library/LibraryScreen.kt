@@ -481,6 +481,7 @@ fun LibraryScreen(
                                                 OfflinePlaylistRow(
                                                     count = offlineTracks.size,
                                                     totalBytes = totalOfflineBytes,
+                                                    limitMb = offlineCacheLimitMb,
                                                     onClick = { activeTab = LibraryTab.OFFLINE },
                                                 )
                                             }
@@ -818,6 +819,7 @@ private fun evictMedia3CachedTrack(context: Context, trackId: String) {
 private fun OfflinePlaylistRow(
     count: Int,
     totalBytes: Long,
+    limitMb: Int,
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -859,7 +861,10 @@ private fun OfflinePlaylistRow(
                     append(" • ")
                     append(formatCachedBytes(totalBytes))
                     append(" / ")
-                    append(formatCachedBytes(OfflineTrackStore.MAX_CACHE_BYTES))
+                    append(
+                        if (limitMb <= 0) "نامحدود"
+                        else formatCachedBytes(limitMb.toLong() * 1024L * 1024L),
+                    )
                 }
             }
             Text(
