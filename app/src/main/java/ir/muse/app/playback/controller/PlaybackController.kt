@@ -466,9 +466,9 @@ class PlaybackController(
             effectiveQueue.forEach { trackCache[it.id] = it }
 
             val isCachedOffline = musicRepository.isTrackCachedOffline(track.id)
-            // When the track is already cached offline, start from the local cache immediately
-            // if streamUrl is missing or already points at offline.muse.local (zero network stall).
-            var resolvedTrack = if (isCachedOffline && (track.streamUrl.isNullOrBlank() || track.streamUrl.startsWith("https://offline.muse.local/"))) {
+            // Always prefer instant local SimpleCache playback when the track is already
+            // cached offline — zero network wait, instant start (<15ms), instant Next/Prev.
+            var resolvedTrack = if (isCachedOffline) {
                 track.copy(streamUrl = "https://offline.muse.local/tracks/${track.id}")
             } else {
                 musicRepository.resolvePlaybackTrack(track.id)
@@ -510,7 +510,7 @@ class PlaybackController(
 
             val updatedQueue = effectiveQueue.map { qTrack ->
                 val base = if (qTrack.id == resolvedTrack.id) resolvedTrack else qTrack
-                if (base.streamUrl.isNullOrBlank() && musicRepository.isTrackCachedOffline(base.id)) {
+                if (musicRepository.isTrackCachedOffline(base.id)) {
                     base.copy(streamUrl = "https://offline.muse.local/tracks/${base.id}")
                 } else {
                     base
@@ -552,9 +552,13 @@ class PlaybackController(
             mc.play()
             fadeIn(mc, durationMs = 180L)
 
-            // Warm the next track's metadata + presigned URL in the background for instant skips.
+            // Warm the next track's metadata + presigned URL in the background for instant skips
+            // (skip the network call when the next track is already cached offline).
             updatedQueue.getOrNull(startIndex + 1)?.let { nextTrack ->
-                if (nextTrack.id.isNotBlank() && nextTrack.id != resolvedTrack.id) {
+                if (nextTrack.id.isNotBlank() &&
+                    nextTrack.id != resolvedTrack.id &&
+                    !musicRepository.isTrackCachedOffline(nextTrack.id)
+                ) {
                     scope.launch(Dispatchers.IO) {
                         runCatching { musicRepository.resolvePlaybackTrack(nextTrack.id) }
                     }
