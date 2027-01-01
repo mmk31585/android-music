@@ -178,23 +178,32 @@ class AppContainer(context: Context) {
             ?: return true
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        // Do NOT require NET_CAPABILITY_VALIDATED: on VPNs or networks where
+        // Google's captive-portal probe is blocked/slow, VALIDATED stays false
+        // even when our API is completely reachable, causing onlyIfCached() 504s.
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    // Serve cached GET responses (up to 7 days stale) when offline
+    // Serve cached GET responses (up to 7 days stale) when truly offline.
     private val offlineCacheInterceptor = Interceptor { chain ->
-        var request = chain.request()
-        if (request.method == "GET" && !isOnline()) {
+        val original = chain.request()
+        if (original.method == "GET" && !isOnline()) {
             val cacheControl = CacheControl.Builder()
                 .onlyIfCached()
                 .maxStale(7, TimeUnit.DAYS)
                 .build()
-            request = request.newBuilder()
-                .cacheControl(cacheControl)
-                .build()
+            val cachedResp = chain.proceed(
+                original.newBuilder()
+                    .cacheControl(cacheControl)
+                    .build(),
+            )
+            // If there is no cached entry (504), let the request try the live network once.
+            if (cachedResp.code != 504) {
+                return@Interceptor cachedResp
+            }
+            cachedResp.close()
         }
-        chain.proceed(request)
+        chain.proceed(original)
     }
 
     // Apply a short 60s disk cache window on public read-only catalog/search/lyrics GETs
@@ -245,6 +254,7 @@ class AppContainer(context: Context) {
         .cache(httpCache)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .followRedirects(true)
         .addInterceptor(offlineCacheInterceptor)
         .addInterceptor(authInterceptor)
