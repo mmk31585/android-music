@@ -221,8 +221,10 @@ class SearchViewModel(
         _uiState.update { it.copy(searching = true, error = null) }
         musicRepository.search(trimmed)
             .onSuccess { raw ->
+                val offlineMatches = filterOfflineTracks(trimmed)
+                val mergedTracks = (raw.tracks + offlineMatches).distinctBy { it.id }
                 val res = SearchResults(
-                    tracks = raw.tracks.distinctBy { it.id },
+                    tracks = mergedTracks,
                     artists = raw.artists.distinctBy { it.id },
                     albums = raw.albums.distinctBy { it.id },
                     playlists = raw.playlists.distinctBy { it.id },

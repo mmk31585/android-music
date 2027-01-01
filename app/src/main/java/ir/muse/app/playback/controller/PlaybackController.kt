@@ -312,21 +312,25 @@ class PlaybackController(
                 lastRetriedTrackId = current.id
                 _state.update { it.copy(isBuffering = true, error = null) }
                 scope.launch {
-                    val fresh = musicRepository.resolvePlaybackTrack(current.id, forceRefresh = true)
-                        .getOrNull()
-                        ?.let { it.copy(isLiked = current.isLiked) }
                     val mc = controller
                     val idx = mc?.currentMediaItemIndex ?: -1
-                    if (fresh != null && !fresh.streamUrl.isNullOrBlank() && mc != null && idx in 0 until mc.mediaItemCount) {
-                        trackCache[fresh.id] = fresh
-                        mc.replaceMediaItem(idx, fresh.toMediaItem())
-                        mc.seekTo(idx, resumePos)
-                        mc.prepare()
-                        mc.play()
-                    } else if (mc != null && idx in 0 until mc.mediaItemCount && musicRepository.isTrackCachedOffline(current.id)) {
+                    // Prefer instant offline playback when the track is already cached locally
+                    // instead of stalling on a network refresh that may fail or time out.
+                    if (mc != null && idx in 0 until mc.mediaItemCount && musicRepository.isTrackCachedOffline(current.id)) {
                         val offlineTrack = current.copy(streamUrl = "https://offline.muse.local/tracks/${current.id}")
                         trackCache[offlineTrack.id] = offlineTrack
                         mc.replaceMediaItem(idx, offlineTrack.toMediaItem())
+                        mc.seekTo(idx, resumePos)
+                        mc.prepare()
+                        mc.play()
+                        return@launch
+                    }
+                    val fresh = musicRepository.resolvePlaybackTrack(current.id, forceRefresh = true)
+                        .getOrNull()
+                        ?.let { it.copy(isLiked = current.isLiked) }
+                    if (fresh != null && !fresh.streamUrl.isNullOrBlank() && mc != null && idx in 0 until mc.mediaItemCount) {
+                        trackCache[fresh.id] = fresh
+                        mc.replaceMediaItem(idx, fresh.toMediaItem())
                         mc.seekTo(idx, resumePos)
                         mc.prepare()
                         mc.play()
@@ -462,10 +466,16 @@ class PlaybackController(
             effectiveQueue.forEach { trackCache[it.id] = it }
 
             val isCachedOffline = musicRepository.isTrackCachedOffline(track.id)
-            var resolvedTrack = musicRepository.resolvePlaybackTrack(track.id)
-                .getOrNull()
-                ?.let { it.copy(isLiked = track.isLiked) }
-                ?: track
+            // When the track is already cached offline, start from the local cache immediately
+            // if streamUrl is missing or already points at offline.muse.local (zero network stall).
+            var resolvedTrack = if (isCachedOffline && (track.streamUrl.isNullOrBlank() || track.streamUrl.startsWith("https://offline.muse.local/"))) {
+                track.copy(streamUrl = "https://offline.muse.local/tracks/${track.id}")
+            } else {
+                musicRepository.resolvePlaybackTrack(track.id)
+                    .getOrNull()
+                    ?.let { it.copy(isLiked = track.isLiked) }
+                    ?: track
+            }
             if (resolvedTrack.streamUrl.isNullOrBlank() && !isCachedOffline) {
                 resolvedTrack = musicRepository.resolvePlaybackTrack(track.id, forceRefresh = true)
                     .getOrNull()
