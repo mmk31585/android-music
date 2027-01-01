@@ -502,6 +502,11 @@ class PlaybackController(
             trackCache[resolvedTrack.id] = resolvedTrack
             saveLastPlayback(resolvedTrack.id, safeStartMs)
             musicRepository.recordOfflineCandidate(resolvedTrack)
+            // Warm lyrics into OfflineLyricsStore in the background so synced/plain
+            // lyrics are ready offline even if the user never opens the full player.
+            scope.launch(Dispatchers.IO) {
+                runCatching { musicRepository.getLyrics(resolvedTrack.id) }
+            }
 
             val updatedQueue = effectiveQueue.map { qTrack ->
                 val base = if (qTrack.id == resolvedTrack.id) resolvedTrack else qTrack
