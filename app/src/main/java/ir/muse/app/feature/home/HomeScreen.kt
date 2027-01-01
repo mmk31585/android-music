@@ -648,7 +648,7 @@ fun HomeScreen(
             }
         }
 
-        if (isOfflineState && offlineTracks.isNotEmpty()) {
+        if (offlineTracks.isNotEmpty()) {
             item(key = "home_offline_shelf") {
                 MuseOfflineShelf(
                     tracks = offlineTracks,
@@ -732,7 +732,7 @@ fun HomeScreen(
             }
         }
 
-        if (loading) {
+        if (loading && feed == null) {
             item {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -748,7 +748,7 @@ fun HomeScreen(
                     MuseShimmerBox(Modifier.fillMaxWidth().height(64.dp), RoundedCornerShape(18.dp))
                 }
             }
-        } else if (error != null) {
+        } else if (error != null && feed == null && offlineTracks.isEmpty()) {
             val errMsg = error.orEmpty()
             item {
                 MuseErrorState(message = errMsg, onRetry = { reloadKey++ })
